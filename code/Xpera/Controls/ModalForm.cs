@@ -111,20 +111,39 @@ namespace Xpera.Controls
             {
                 dim.Bounds = parent.RectangleToScreen(parent.ClientRectangle);
                 dim.Show(parent);
-                Location = new Point(dim.Left + (dim.Width - Width) / 2, dim.Top + Math.Max(24, (dim.Height - Height) / 2 - 20));
+                _centerIn = dim.Bounds;
             }
             else
-            {
-                Rectangle screen = Screen.PrimaryScreen.WorkingArea;
-                Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Top + (screen.Height - Height) / 2);
-            }
+                _centerIn = Screen.PrimaryScreen.WorkingArea;
+            CenterInArea();
             DialogResult result = parent != null ? ShowDialog(dim) : ShowDialog();
             dim.Close();
             return result;
         }
 
+        // The area the pop-up sits in the middle of (the dimmed window, or the screen).
+        private Rectangle _centerIn = Rectangle.Empty;
+        private bool _shown;
+
+        private void CenterInArea()
+        {
+            if (_centerIn.IsEmpty) return;
+            Location = new Point(_centerIn.Left + (_centerIn.Width - Width) / 2,
+                                 _centerIn.Top + Math.Max(16, (_centerIn.Height - Height) / 2));
+        }
+
+        // Forms add their fields in OnLoad, so the pop-up gets taller AFTER it was placed.
+        // Re-center on every size change until it is on screen, so it never hangs low.
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (!_shown) CenterInArea();
+        }
+
         protected override void OnShown(EventArgs e)
         {
+            CenterInArea();
+            _shown = true;
             base.OnShown(e);
             _fade.Start();
         }

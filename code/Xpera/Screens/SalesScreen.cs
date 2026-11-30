@@ -15,6 +15,10 @@ namespace Xpera.Screens
         private bool _showingHistory;
         private readonly PagedList _history;
 
+        // Lab 2: a campaign reward this customer can use today (from Retention campaigns), and whether it is applied.
+        private (int TargetId, Campaign Campaign)? _reward;
+        private bool _rewardOn;
+
 
         public SalesScreen()
         {
@@ -30,6 +34,8 @@ namespace Xpera.Screens
             qtyColumn.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
             Ui.ShowAsTags(historyGrid, "typeColumn");
             _history = new PagedList(historyGrid, historyPager, historyCountLabel, "sales", StoreDb.Sales);
+            // A sale is never edited or deleted: a manager voids it, and it stays in the history marked Voided.
+            Ui.AddRowActions(historyGrid, id => new (string, Action)[] { ("Void sale…", () => VoidSale(id)) });
 
             cartGrid.CellPainting += PaintCartButton;
             cartGrid.Paint += PaintEmptyCart;
@@ -54,6 +60,7 @@ namespace Xpera.Screens
             Ui.StyleChoice(historyTab, _showingHistory);
             Ui.StyleChoice(cashButton, !_credit);
             Ui.StyleChoice(creditButton, _credit);
+            if (_rewardOn) Ui.StyleChoice(rewardButton, true); else Ui.StyleDashed(rewardButton);
             avatar.Invalidate();
         }
 
@@ -94,6 +101,11 @@ namespace Xpera.Screens
                 StatStrip.Make("Spent", Ui.Peso(card.Spent), ""),
                 StatStrip.Make("Last visit", card.LastVisit == null ? "First time" : card.LastVisit.Value.ToString("MMM d"), ""),
                 StatStrip.Make("Balance", Ui.Peso(card.Balance), "", card.Balance > 0));
+
+            // A reward from a running campaign shows as a button; the cashier applies it if the customer wants it.
+            _reward = Session.Store != null && Session.Store.HasInsights ? StoreDb.RewardFor(_customers[customerBox.SelectedIndex].Id, CartTotal()) : null;
+            _rewardOn = false;
+            ThemeChanged();
             UpdateTotals();
         }
 
@@ -222,6 +234,13 @@ namespace Xpera.Screens
             UpdateTotals();
         }
 
+        private void rewardButton_Click(object sender, EventArgs e)
+        {
+            _rewardOn = !_rewardOn;
+            ThemeChanged();
+            UpdateTotals();
+        }
+
         private decimal CartTotal()
         {
             decimal total = 0;
@@ -258,8 +277,17 @@ namespace Xpera.Screens
             int count = cartGrid.Rows.Cast<DataGridViewRow>().Sum(r => Convert.ToInt32(r.Cells["qtyColumn"].Value));
             itemCountLabel.Text = count + (count == 1 ? " item" : " items");
 
-            decimal total = CartTotal();
-            subtotalValueLabel.Text = Ui.Peso(total);
+            decimal subtotal = CartTotal();
+            decimal discount = _rewardOn && _reward != null ? _reward.Value.Campaign.DiscountOn(subtotal) : 0;
+            decimal total = subtotal - discount;
+            subtotalValueLabel.Text = Ui.Peso(subtotal);
+            rewardButton.Visible = _reward != null;
+            if (_reward != null)
+                rewardButton.Text = _rewardOn ? "✓  Reward applied: " + _reward.Value.Campaign.RewardText + "  (click to remove)"
+                                              : "Use reward: " + _reward.Value.Campaign.RewardText + "  ·  " + _reward.Value.Campaign.Name;
+            discountRow.Visible = discount > 0;
+            discountCaptionLabel.Text = _reward == null ? "Reward" : "Reward · " + _reward.Value.Campaign.Name;
+            discountValueLabel.Text = "−" + Ui.Peso(discount);
             saveButton.Text = total > 0 ? (_credit ? "Save credit sale  ·  " : "Save sale  ·  ") + Ui.Peso(total) : "Save sale";
             cartGrid.Invalidate();
             totalValueLabel.Text = Ui.Peso(total);
@@ -316,7 +344,30 @@ namespace Xpera.Screens
 
             string customer = customerBox.SelectedItem.ToString();
             int customerId = _customers[customerBox.SelectedIndex].Id;
-            string receipt = StoreDb.SaveSale(customerId, items, _credit, _credit ? dueDatePicker.Value : (DateTime?)null);
+
+            // Pay now: ask how they paid (cash → change, GCash/Maya → reference no., bank, card) before saving.
+            Payment pay = null;
+            if (!_credit)
+            {
+                decimal subtotal = items.Sum(i => i.Quantity * i.Price);
+                decimal total = subtotal - (_rewardOn && _reward != null ? _reward.Value.Campaign.DiscountOn(subtotal) : 0);
+                using PaymentForm payment = new PaymentForm("Take payment", customer + " pays the full amount now.", total, total, "Save sale");
+                if (payment.ShowModal(this) != DialogResult.OK) return;
+                pay = payment.Result;
+            }
+            string receipt;
+            try
+            {
+                receipt = StoreDb.SaveSale(customerId, items, _credit, _credit ? dueDatePicker.Value : (DateTime?)null, pay,
+                    _rewardOn && _reward != null ? _reward.Value.TargetId : null);
+            }
+            catch (InvalidOperationException ex)
+            {
+                Notice.Show(this, "Reward not applied", ex.Message, NoticeKind.Warning);
+                customerBox_SelectedIndexChanged(customerBox, EventArgs.Empty);
+                return;
+            }
+            string change = pay != null && pay.Method == "Cash" ? "  Change: " + Ui.Peso(pay.AmountReceived.Value - pay.Amount) + "." : "";
             _lastWasCredit = _credit;
 
             // A credit sale shows up on the Payments screen as a balance.
@@ -324,7 +375,18 @@ namespace Xpera.Screens
             customerBox_SelectedIndexChanged(customerBox, EventArgs.Empty);
             _history.Refresh();
             ShowReceiptLine();
-            Notice.Show(this, "Sale saved", receipt + " is saved under " + customer + (_lastWasCredit ? ". It now shows on the Payments screen." : "."), NoticeKind.Success);
+            Notice.Show(this, "Sale saved", receipt + " is saved under " + customer + (_lastWasCredit ? ". It now shows on the Payments screen." : " (" + pay.Method + ")." + change), NoticeKind.Success);
+        }
+
+        // Void: a manager approves with their own password; the sale (and its payment) stay, marked Voided.
+        private void VoidSale(int saleId)
+        {
+            var approval = ManagerApproval.Ask(this, "Void sale", "The sale stays in the history as Voided and stops counting in sales and balances. A manager has to approve.");
+            if (approval == null) return;
+            string problem = StoreDb.VoidSale(saleId, approval.Value.Reason, approval.Value.Username, approval.Value.Password);
+            if (problem != null) Notice.Show(this, "Not voided", problem, NoticeKind.Warning);
+            else Notice.Show(this, "Sale voided", "The sale is marked Voided. It stays in the history for the record.", NoticeKind.Success);
+            _history.Refresh();
         }
 
         private void cancelButton_Click(object sender, EventArgs e)

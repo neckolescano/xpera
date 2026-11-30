@@ -78,7 +78,13 @@ namespace Xpera
                     Notice.Show(this, "Account locked", "This account is locked after 3 wrong passwords. Ask the store owner to unlock it.", NoticeKind.Warning);
                     return;
                 }
-                if (result == SignInResult.WrongPassword)
+                if (result == SignInResult.Inactive)
+                {
+                    Notice.Show(this, "Account deactivated", "This account is no longer active. Ask the store owner if you still work here.", NoticeKind.Warning);
+                    passwordBox.Text = "";
+                    return;
+                }
+                if (result != SignInResult.Ok)
                 {
                     Notice.Show(this, "Can't sign in", "Wrong username or password. After 3 wrong tries, the account locks.", NoticeKind.Warning);
                     passwordBox.Text = "";

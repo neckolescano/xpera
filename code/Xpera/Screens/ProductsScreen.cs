@@ -6,6 +6,7 @@ namespace Xpera.Screens
     public partial class ProductsScreen : UserControl, IHeaderActions
     {
         private readonly PagedList _list;
+        private bool _deactivated;      // true = the list shows deactivated records (to restore one)
 
         // UC-02: Staff only updates availability; the Admin manages the list (add, edit, delete).
         private static bool IsAdmin => (Session.Role ?? "Admin") == "Admin";
@@ -18,7 +19,12 @@ namespace Xpera.Screens
             Ui.MakeDropdown(grid, "availabilityColumn", Choices.Availability, AvailabilityChanged);
             _list = new PagedList(grid, pager, countLabel, "products", RowsWithStats);
             if (IsAdmin)
-                Ui.AddRowActions(grid, id => new (string, Action)[] { ("Edit product", () => EditProduct(id)), ("Delete", () => DeleteProduct(id)) });
+            {
+                Ui.AddRowActions(grid, id => _deactivated
+                    ? new (string, Action)[] { ("Restore product", () => { StoreDb.RestoreProduct(id); _list.Refresh(); }) }
+                    : new (string, Action)[] { ("Edit product", () => EditProduct(id)), ("Deactivate", () => DeactivateProduct(id)) });
+                Ui.AddDeactivatedToggle(toolbarPanel, on => { _deactivated = on; _list.Refresh(); });
+            }
             else
                 grid.Columns["actionsColumn"].Visible = false;
             Load += (sender, e) => _list.Refresh();
@@ -53,7 +59,7 @@ namespace Xpera.Screens
         // Every record, in order. The list shows one page of these at a time.
         private List<(int Index, object[] Cells)> Rows()
         {
-            return StoreDb.Products();
+            return StoreDb.Products(_deactivated);
         }
 
         private void searchBox_TextChanged(object sender, EventArgs e)
@@ -111,26 +117,12 @@ namespace Xpera.Screens
             _list.Refresh();
         }
 
-        private void DeleteProduct(int id)
+        // A product the store stopped selling: hidden from checkout and inquiries, old sales still show it.
+        private void DeactivateProduct(int id)
         {
             Product product = StoreDb.GetProduct(id);
             if (product == null) return;
-            ConfirmDelete("product", product.Name, () => StoreDb.DeleteProduct(id, onlyCheck: true), () => StoreDb.DeleteProduct(id));
-        }
-
-        // Asks "are you sure?" unless the record can't be deleted at all, then deletes it.
-        // check / delete come from StoreDb: they return the reason it can't be deleted, or null.
-        private void ConfirmDelete(string what, string name, Func<string> check, Action delete)
-        {
-            string problem = check();
-            if (problem != null)
-            {
-                Notice.Show(this, "Can't delete", problem, NoticeKind.Warning);
-                return;
-            }
-            if (!Notice.Confirm(this, "Delete " + what + "?", name + " will be removed. This can't be undone.", "Delete")) return;
-            delete();
-            _list.Refresh();
+            Ui.ConfirmDeactivate(this, "product", product.Name, null, () => StoreDb.DeactivateProduct(id), _list.Refresh);
         }
     }
 }

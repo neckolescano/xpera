@@ -12,5 +12,9 @@ namespace Xpera.domain.entities
         public string Database { get; set; } = string.Empty;   // like Xpera_TenantC
         public string Status { get; set; } = string.Empty;     // Active or Suspended
         public bool IsMaster { get; set; }
+
+        // Plan B (small) and C (medium) add business intelligence and retention (Lab 2):
+        // the dashboard, reports, campaigns, and follow-ups. Plan A (micro) has the main transactions only.
+        public bool HasInsights => Plan == "B" || Plan == "C";
     }
 }

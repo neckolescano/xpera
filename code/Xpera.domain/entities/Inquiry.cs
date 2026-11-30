@@ -9,6 +9,7 @@ namespace Xpera.domain.entities
         public string Question { get; set; } = string.Empty;
         public int? ProductId { get; set; }
         public string Status { get; set; } = "Open";           // see Choices.InquiryStatus
+        public bool IsActive { get; set; } = true;             // false = deactivated (soft delete), kept for history
         public bool IsSynced { get; set; }                     // false = changed since the last cloud backup
     }
 }

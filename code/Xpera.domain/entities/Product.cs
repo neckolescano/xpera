@@ -8,6 +8,7 @@ namespace Xpera.domain.entities
         public string Category { get; set; } = string.Empty;
         public decimal Price { get; set; }
         public bool IsAvailable { get; set; } = true;
+        public bool IsActive { get; set; } = true;             // false = deactivated (soft delete), kept for history
         public bool IsSynced { get; set; }                     // false = changed since the last cloud backup
     }
 }

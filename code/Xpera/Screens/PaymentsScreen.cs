@@ -66,23 +66,23 @@ namespace Xpera.Screens
 
             // Each customer shows what they owe on the right, and the line under the field says when it is due.
             EntryForm form = new EntryForm("Record payment",
-                "The payment comes off the customer's balance from credit sales, oldest sale first.", "Record payment");
+                "First pick who is paying. The payment comes off their credit balance, oldest sale first.", "Next");
             form.AddChoiceField("Customer", owing.Select(b => new ChoiceBox.Choice
             {
                 Title = Convert.ToString(b.Cells[0]), Side = Convert.ToString(b.Cells[1]),
                 Detail = "Due " + b.Cells[2] + "  ·  " + b.Cells[3], Badge = Pick.Initials(Convert.ToString(b.Cells[0]))
             }), "Search customers who owe");
             form.SetNote(0, i => i < 0 ? "" : "Owes " + owing[i].Cells[1] + "  ·  due " + owing[i].Cells[2] + "  ·  " + Convert.ToString(owing[i].Cells[3]).ToLower());
-            form.AddMoneyField("Amount paid", "Part or all of the balance");
-            form.Check = values =>
-            {
-                decimal owed = Ui.ParsePeso(Convert.ToString(owing[form.ChoiceIndex(0)].Cells[1]));
-                decimal amount = Ui.ParsePeso(values[1]);
-                return amount <= 0 || amount > owed ? "Type an amount from ₱1 to " + Ui.Peso(owed) + "." : null;
-            };
             if (form.ShowModal(this) != DialogResult.OK) return;
 
-            StoreDb.RecordPayment(owing[form.ChoiceIndex(0)].Index, Ui.ParsePeso(form.Values[1]));
+            // Then how much and how they paid (cash → change, GCash/Maya → reference no., bank, card).
+            var picked = owing[form.ChoiceIndex(0)];
+            decimal owed = Ui.ParsePeso(Convert.ToString(picked.Cells[1]));
+            using PaymentForm payment = new PaymentForm("Record payment", Convert.ToString(picked.Cells[0]) + " owes " + Ui.Peso(owed) + ".", 0, owed, "Record payment");
+            if (payment.ShowModal(this) != DialogResult.OK) return;
+            StoreDb.RecordPayment(picked.Index, payment.Result);
+            string change = payment.Result.Method == "Cash" ? " Change: " + Ui.Peso(payment.Result.AmountReceived.Value - payment.Result.Amount) + "." : "";
+            Notice.Show(this, "Payment recorded", Ui.Peso(payment.Result.Amount) + " by " + payment.Result.Method + " from " + picked.Cells[0] + "." + change, NoticeKind.Success);
             _list.Refresh();
         }
     }

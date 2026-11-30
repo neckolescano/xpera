@@ -25,11 +25,19 @@ namespace Xpera.api.Controllers
         public IActionResult Add(Customer customer) => InStore(() =>
         {
             // The same rules as the app's Add customer form (Xpera.domain/Rules.cs).
-            string? problem = Rules.CheckPersonName(customer.FullName) ?? Rules.CheckMobile(customer.Contact);
+            string? problem = Rules.CheckNamePart("First name", customer.FirstName) ?? Rules.CheckNamePart("Last name", customer.LastName)
+                ?? Rules.CheckMobile(customer.MobileNumber) ?? Rules.CheckEmail(customer.Email) ?? Rules.CheckBirthDate(customer.BirthDate)
+                ?? (Choices.Sex.Contains(customer.Sex) ? null : "Sex must be " + string.Join(", ", Choices.Sex) + ".")
+                ?? Rules.CheckText("The address", customer.Address, Rules.AddressLength, 5);
             Require(problem == null, problem);
-            string contact = Rules.FormatMobile(customer.Contact);
-            Require(!StoreDb.ContactTaken(contact), "A customer already has this mobile number.");
-            StoreDb.AddCustomer(customer.FullName.Trim(), contact, (customer.UsuallyBuys ?? "").Trim());
+            customer.MobileNumber = Rules.FormatMobile(customer.MobileNumber);
+            Require(!StoreDb.ContactTaken(customer.MobileNumber), "A customer already has this mobile number.");
+            customer.FirstName = customer.FirstName.Trim();
+            customer.LastName = customer.LastName.Trim();
+            customer.Email = string.IsNullOrWhiteSpace(customer.Email) ? null : customer.Email.Trim();
+            customer.Address = customer.Address?.Trim();
+            customer.UsuallyBuys = (customer.UsuallyBuys ?? "").Trim();
+            StoreDb.AddCustomer(customer);
             return null;
         });
     }

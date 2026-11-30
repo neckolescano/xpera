@@ -19,6 +19,16 @@ namespace Xpera.Controls
         [DefaultValue(1f)]
         public float SizeScale { get; set; } = 1f;
 
+        // The red dot on the right: how many things wait in this screen (overdue balances, open complaints, ...).
+        // 0 = no dot. Set by MainForm.RefreshBadges from StoreDb.Badges.
+        [System.ComponentModel.DefaultValue(0)]
+        public int Badge
+        {
+            get { return _badge; }
+            set { if (_badge == value) return; _badge = value; Invalidate(); }
+        }
+        private int _badge;
+
         [DefaultValue(false)]
         public bool Active
         {
@@ -67,7 +77,23 @@ namespace Xpera.Controls
             g.ResetTransform();
 
             int textX = (int)(52 * SizeScale);
-            Rectangle text = new Rectangle(textX, 0, Width - textX - 6, Height);
+            int badgeWidth = 0;
+            if (_badge > 0)
+            {
+                // A small Signal Red pill with the count (99+ when there are many), on the right of the item.
+                string count = _badge > 99 ? "99+" : _badge.ToString();
+                using Font small = Ui.UiFont(7.5F, true);
+                Size size = TextRenderer.MeasureText(count, small);
+                int h = (int)(18 * SizeScale), w = Math.Max(h, size.Width + (int)(8 * SizeScale));
+                Rectangle pill = new Rectangle(Width - w - (int)(10 * SizeScale), (Height - h) / 2, w, h);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var path = Ui.Rounded(pill, h / 2))
+                using (SolidBrush red = new SolidBrush(Ui.Colors.Primary))
+                    g.FillPath(red, path);
+                TextRenderer.DrawText(g, count, small, pill, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                badgeWidth = w + (int)(14 * SizeScale);
+            }
+            Rectangle text = new Rectangle(textX, 0, Width - textX - 6 - badgeWidth, Height);
             TextRenderer.DrawText(g, Text, Font, text, ink, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
@@ -85,6 +111,7 @@ namespace Xpera.Controls
                     g.DrawLine(pen, x + 6, y + 10, x + 10, y + 10);
                     break;
                 case "Payments":    // a wallet
+                case "Payment history":
                     using (GraphicsPath wallet = Ui.Rounded(new Rectangle(x + 1, y + 4, w - 2, h - 7), 3)) g.DrawPath(pen, wallet);
                     g.DrawLine(pen, x + 3, y + 4, x + 13, y + 1);
                     g.DrawEllipse(pen, x + 11, y + 9, 2, 2);
@@ -128,6 +155,28 @@ namespace Xpera.Controls
                     g.DrawArc(pen, x + 1, y + 1, 16, 16, 200, 300);
                     g.DrawLines(pen, new[] { new Point(x + 1, y + 3), new Point(x + 2, y + 7), new Point(x + 6, y + 6) });
                     g.DrawLines(pen, new[] { new Point(x + 9, y + 5), new Point(x + 9, y + 9), new Point(x + 12, y + 11) });
+                    break;
+                case "Dashboard":   // three bars of a graph on a baseline
+                    g.DrawLine(pen, x + 1, y + 17, x + 17, y + 17);
+                    g.DrawLine(pen, x + 4, y + 14, x + 4, y + 9);
+                    g.DrawLine(pen, x + 9, y + 14, x + 9, y + 3);
+                    g.DrawLine(pen, x + 14, y + 14, x + 14, y + 7);
+                    break;
+                case "Reports":     // a page with a folded corner and lines of text
+                    g.DrawLines(pen, new[] { new Point(x + 3, y + 1), new Point(x + 11, y + 1), new Point(x + 15, y + 5), new Point(x + 15, y + 17),
+                                             new Point(x + 3, y + 17), new Point(x + 3, y + 1) });
+                    g.DrawLines(pen, new[] { new Point(x + 11, y + 1), new Point(x + 11, y + 5), new Point(x + 15, y + 5) });
+                    g.DrawLine(pen, x + 6, y + 9, x + 12, y + 9);
+                    g.DrawLine(pen, x + 6, y + 13, x + 12, y + 13);
+                    break;
+                case "Campaigns":   // a megaphone
+                    g.DrawPolygon(pen, new[] { new Point(x + 2, y + 7), new Point(x + 6, y + 7), new Point(x + 15, y + 2), new Point(x + 15, y + 16),
+                                               new Point(x + 6, y + 11), new Point(x + 2, y + 11) });
+                    g.DrawLine(pen, x + 5, y + 11, x + 7, y + 17);
+                    break;
+                case "Follow-ups":  // a phone handset
+                    using (GraphicsPath phone = Ui.Rounded(new Rectangle(x + 4, y + 1, 10, 16), 3)) g.DrawPath(pen, phone);
+                    g.DrawLine(pen, x + 8, y + 14, x + 10, y + 14);
                     break;
                 default:
                     g.DrawEllipse(pen, x + 4, y + 4, w - 8, h - 8);

@@ -9,6 +9,7 @@ namespace Xpera.domain.entities
         public string Details { get; set; } = string.Empty;
         public string Type { get; set; } = "Complaint";        // Complaint or Warranty claim
         public string Status { get; set; } = "Open";           // see Choices.ComplaintStatus
+        public bool IsActive { get; set; } = true;             // false = deactivated (soft delete), kept for history
         public bool IsSynced { get; set; }                     // false = changed since the last cloud backup
     }
 }

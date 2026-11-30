@@ -139,7 +139,7 @@ namespace Xpera.Screens
             // 
             // contactColumn
             // 
-            contactColumn.HeaderText = "Contact";
+            contactColumn.HeaderText = "Mobile";
             contactColumn.Name = "contactColumn";
             contactColumn.ReadOnly = true;
             contactColumn.SortMode = DataGridViewColumnSortMode.NotSortable;

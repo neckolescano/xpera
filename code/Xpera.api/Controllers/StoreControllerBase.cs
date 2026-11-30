@@ -28,7 +28,8 @@ namespace Xpera.api.Controllers
                 Session.Store = store;
                 SignInResult result = StoreDb.SignIn(username, password);
                 if (result == SignInResult.Locked) return StatusCode(403, new { message = "This account is locked. Ask the store owner to unlock it." });
-                if (result == SignInResult.WrongPassword) return Unauthorized(new { message = "Wrong username or password." });
+                if (result == SignInResult.Inactive) return StatusCode(403, new { message = "This account is deactivated." });
+                if (result != SignInResult.Ok) return Unauthorized(new { message = "Wrong username or password." });
                 if (roles.Length > 0 && !roles.Contains(Session.Role))
                     return StatusCode(403, new { message = "Only " + string.Join(" or ", roles) + " can do this." });
 

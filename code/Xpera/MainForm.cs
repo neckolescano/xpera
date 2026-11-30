@@ -22,8 +22,19 @@ namespace Xpera
             // Each screen, who can open it, and its group. The menu only shows what the signed-in role does.
             // Screens are made only when they will be shown.
             const string all = "Admin", cashier = "Admin Cashier", staff = "Admin Staff", both = "Admin Cashier Staff";
-            AddScreen("Sell", "Sales", cashier, "Pick the customer, add the items, then take cash or credit.", () => new SalesScreen());
-            AddScreen("Sell", "Payments", cashier, "Balances from credit sales. Overdue ones come first.", () => new PaymentsScreen());
+            // Lab 2 (Plan B and C only): business intelligence and retention. The Admin opens on the Dashboard.
+            if (Session.Store != null && Session.Store.HasInsights)
+            {
+                AddScreen("Grow", "Dashboard", all, "Strategic KPIs and six graphs. Each graph can start a campaign.", () => new DashboardScreen());
+                AddScreen("Grow", "Campaigns", staff, "", () => Tabs(
+                    ("Campaigns", "Win customers back with a reward. The Admin makes them; Staff tells the customers.", new CampaignsScreen()),
+                    ("Follow-ups", "Customers to tell about a campaign: call, text, or in person. Nothing is sent automatically.", new FollowUpsScreen())));
+                AddScreen("Grow", "Reports", all, "Operational reports for any dates. Print them or save them as PDF.", () => new ReportsScreen());
+            }
+            AddScreen("Sell", "Sales", cashier, "Pick the customer, add the items, then take payment now or put it on credit.", () => new SalesScreen());
+            AddScreen("Sell", "Payments", cashier, "", () => Tabs(
+                ("Balances", "Balances from credit sales. Overdue ones come first.", new PaymentsScreen()),
+                ("History", "Every payment received and how it was paid. A manager voids mistakes.", new PaymentHistoryScreen())));
             AddScreen("Sell", "Products", staff, "What the store sells. Availability only, no stock counts.", () => new ProductsScreen());
             AddScreen("Customer care", "Customers", both, "Every sale, concern, and feedback is tied to a customer.", () => new CustomersScreen());
             AddScreen("Customer care", "Inquiries", staff, "Customer questions. Unavailable products stay open until they come back.", () => new InquiriesScreen());
@@ -31,6 +42,11 @@ namespace Xpera
             AddScreen("Customer care", "Feedback", staff, "Ratings and comments after a visit.", () => new FeedbackScreen());
             AddScreen("Store", "Users", all, "Staff accounts and their roles.", () => new UsersScreen());
             AddScreen("Store", "Activity log", both, "What is being done in the store, and what is already backed up to the cloud.", () => new ActivityScreen());
+
+            // A dashboard graph's link opens Campaigns with a new campaign about it; "See its customers" opens Follow-ups.
+            DashboardScreen.StartCampaign += OpenNewCampaign;
+            CampaignsScreen.ShowCustomers += OpenFollowUps;
+            FormClosed += (sender, e) => { DashboardScreen.StartCampaign -= OpenNewCampaign; CampaignsScreen.ShowCustomers -= OpenFollowUps; };
 
             // The screen area scrolls up and down when a screen is taller than the window; the sidebar never moves.
             screenPanel.AutoScroll = true;
@@ -47,8 +63,18 @@ namespace Xpera
 
             // Open the first screen once the window is ready.
             Load += (sender, e) => menuPanel.Controls.OfType<Button>().First().PerformClick();
+
+            // The red dots: checked when the window opens, every time a screen opens, and every 30 seconds
+            // (so a new open complaint from another PC shows up without clicking around).
+            Load += (sender, e) => RefreshBadges();
+            _badgeTimer.Tick += (sender, e) => RefreshBadges();
+            _badgeTimer.Start();
+            FormClosed += (sender, e) => _badgeTimer.Dispose();
             BuildProfile();
             Resize += (sender, e) => LayoutSidebar();
+            // The window's Resize comes before the sidebar itself gets its new height, so measure again once it has it
+            // (otherwise, after maximizing, the menu could be sized for the old height and slide under the backup row).
+            sidebarPanel.Resize += (sender, e) => LayoutSidebar();
             LayoutSidebar();
         }
 
@@ -83,16 +109,18 @@ namespace Xpera
             profileCard.SetBounds(pad, sidebarPanel.ClientSize.Height - S(16) - S(108), inner, S(108));
             themeToggle.SetBounds(pad, profileCard.Top - S(8) - S(40), inner, S(40));
             backupRow.SetBounds(pad, themeToggle.Top - S(4) - S(52), inner, S(52));
-            int lowest = backupRow.Visible ? backupRow.Top : themeToggle.Top;
+            // (Not backupRow.Visible: before the window is shown every control reports Visible = false.)
+            int lowest = ShowsBackup ? backupRow.Top : themeToggle.Top;
 
             // The menu must fit between the logo and the backup row / dark mode switch. On a short window the items
-            // and group gaps get a little shorter instead of sliding under them (never below 85%).
-            int top = S(100);
+            // and group gaps get a little shorter instead of sliding under them (never below 68%, still easy to click;
+            // Plan B and C have 3 more items: Dashboard, Campaigns, Reports).
+            int top = S(92);
             int room = lowest - S(12) - top;
             int units = 0;
             foreach (Control item in menuPanel.Controls)
-                units += item is Xpera.Controls.MenuButton ? Sizes.MenuItem + 4 : (menuPanel.Controls.GetChildIndex(item) == 0 ? 22 : 36);
-            float tall = Math.Max(0.85f * dpi, Math.Min(scale, units == 0 ? scale : room / (float)units));
+                units += item is Xpera.Controls.MenuButton ? Sizes.MenuItem + 4 : (menuPanel.Controls.GetChildIndex(item) == 0 ? 22 : 30);
+            float tall = Math.Max(0.68f * dpi, Math.Min(scale, units == 0 ? scale : room / (float)units));
             int V(float value) => (int)Math.Round(value * tall);
 
             menuPanel.SuspendLayout();
@@ -108,7 +136,7 @@ namespace Xpera
                 else
                 {
                     item.Font = Typography.Scaled(Typography.Overline, textScale);
-                    item.Size = new Size(inner, V(menuPanel.Controls.GetChildIndex(item) == 0 ? 22 : 36));
+                    item.Size = new Size(inner, V(menuPanel.Controls.GetChildIndex(item) == 0 ? 22 : 30));
                     item.Padding = new Padding(S(16), 0, 0, V(6));
                 }
             }
@@ -144,6 +172,8 @@ namespace Xpera
 
         // The bottom of the sidebar: the dark mode switch, then a card with who is signed in and which store this is.
 
+        private static bool ShowsBackup => (Session.Role ?? "Admin") == "Admin";
+
         private void BuildProfile()
         {
             profileCard.UserName = Session.UserName ?? "Store owner";
@@ -152,7 +182,7 @@ namespace Xpera
 
             // Backing up is the store owner's job, so only the Admin sees the button.
             // Signing out backs up for every role, because cashiers add most of the day's sales.
-            backupRow.Visible = (Session.Role ?? "Admin") == "Admin";
+            backupRow.Visible = ShowsBackup;
             backupRow.Click += (sender, e) => BackUpNow();
             profileCard.SignOutClicked += (sender, e) => SignOut(exitApp: false);
             ShowBackupStatus();
@@ -295,6 +325,28 @@ namespace Xpera
 
         private string _lastGroup;
 
+        // Two screens of one use case under one menu item, with tabs in the header (see TabbedScreen).
+        private TabbedScreen Tabs(params (string Name, string Subtitle, UserControl Screen)[] tabs)
+        {
+            TabbedScreen tabbed = new TabbedScreen();
+            foreach (var tab in tabs) tabbed.AddTab(tab.Name, tab.Subtitle, tab.Screen);
+            tabbed.TabChanged += () => { if (_activeScreen == tabbed) RefreshHeader(); };
+            return tabbed;
+        }
+
+        // The tab changed: new subtitle, new header buttons, new page height.
+        private void RefreshHeader()
+        {
+            if (_activeScreen is TabbedScreen tabbed) subtitleLabel.Text = tabbed.Subtitle;
+            actionsPanel.Controls.Clear();
+            if (_activeScreen is IHeaderActions header) actionsPanel.Controls.AddRange(header.HeaderActions());
+            PlaceActions();
+            screenPanel.AutoScrollPosition = Point.Empty;
+            FitScreen();
+            RepaintScreen();
+            RefreshBadges();
+        }
+
         private void AddScreen(string group, string name, string roles, string subtitle, Func<UserControl> make)
         {
             string role = Session.Role ?? "Admin";
@@ -328,17 +380,57 @@ namespace Xpera
             button.Margin = new Padding(0, 0, 0, 4);
             button.Click += (sender, e) => OpenScreen(button, group, name, subtitle, screen);
             menuPanel.Controls.Add(button);
+            _screens[name] = (button, screen);
+        }
+
+        // Every menu item by name, so one screen can open another (Dashboard → Campaigns → Follow-ups).
+        private readonly Dictionary<string, (Xpera.Controls.MenuButton Button, UserControl Screen)> _screens =
+            new Dictionary<string, (Xpera.Controls.MenuButton, UserControl)>();
+
+        private void OpenNewCampaign(string reason, string rule, string kind)
+        {
+            if (!_screens.TryGetValue("Campaigns", out var campaigns) || !(campaigns.Screen is TabbedScreen tabs)) return;
+            campaigns.Button.PerformClick();
+            tabs.Show("Campaigns");
+            BeginInvoke(new Action(() => tabs.Screen<CampaignsScreen>().NewCampaign(reason, rule, kind)));
+        }
+
+        private void OpenFollowUps(string campaign)
+        {
+            if (!_screens.TryGetValue("Campaigns", out var campaigns) || !(campaigns.Screen is TabbedScreen tabs)) return;
+            tabs.Screen<FollowUpsScreen>().ShowCampaign(campaign);
+            campaigns.Button.PerformClick();
+            tabs.Show("Follow-ups");
+        }
+
+        private readonly System.Windows.Forms.Timer _badgeTimer = new System.Windows.Forms.Timer { Interval = 30_000 };
+
+        // Asks the store database what needs attention and puts the counts on the menu items (StoreDb.Badges).
+        // A failed check (no database for a moment) just keeps the old dots.
+        public void RefreshBadges()
+        {
+            if (Session.Store == null) return;
+            try
+            {
+                Dictionary<string, int> counts = StoreDb.Badges();
+                foreach (Xpera.Controls.MenuButton item in menuPanel.Controls.OfType<Xpera.Controls.MenuButton>())
+                    item.Badge = counts.TryGetValue(item.Text, out int n) ? n : 0;
+            }
+            catch (Exception)
+            {
+            }
         }
 
         private void OpenScreen(Xpera.Controls.MenuButton button, string group, string name, string subtitle, UserControl screen)
         {
+            RefreshBadges();
             if (_activeButton != null) _activeButton.Active = false;
             button.Active = true;
             _activeButton = button;
 
             crumbLabel.Text = _storeName + "   ›   " + group + "   ›   " + name;
             titleLabel.Text = name;
-            subtitleLabel.Text = subtitle;
+            subtitleLabel.Text = screen is TabbedScreen tabs ? tabs.Subtitle : subtitle;
             screen.Dock = DockStyle.Top;
             screenPanel.Controls.Clear();
             screenPanel.Controls.Add(screen);

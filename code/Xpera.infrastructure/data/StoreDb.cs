@@ -1,6 +1,5 @@
 using Xpera.domain;
 using Xpera.domain.entities;
-using Xpera.infrastructure.services;
 
 namespace Xpera.infrastructure.data
 {
@@ -24,15 +23,16 @@ namespace Xpera.infrastructure.data
     }
 
     // Rows of the two views (CustomerSummary, CustomerBalances). A view is a saved SELECT made by the
-    // InitialTenantCrm migration, so these are read with SqlQuery instead of being tables in the DbContext.
+    // migrations, so these are read with SqlQuery instead of being tables in the DbContext.
     public class CustomerSummaryRow
     {
         public int CustomerId { get; set; }
         public string FullName { get; set; }
-        public string Contact { get; set; }
+        public string MobileNumber { get; set; }
         public string UsuallyBuys { get; set; }
         public decimal Spent { get; set; }
         public DateTime? LastVisit { get; set; }
+        public bool IsActive { get; set; }
     }
 
     public class CustomerBalanceRow
@@ -41,11 +41,16 @@ namespace Xpera.infrastructure.data
         public string FullName { get; set; }
         public decimal Balance { get; set; }
         public DateTime? DueDate { get; set; }
+        public bool IsActive { get; set; }
     }
 
     // Everything the screens do inside one store's database, through TenantCrmDbContext (EF Core).
     // Each method opens the signed-in store's database, does one job, and closes it again.
     // Lists come back as (Id, Cells): the Id is the record's key, the Cells are what the table shows.
+    //   StoreDb.cs        = sign-in, Activity log, sidebar red dots, and the C and R of CRUD (add + lists)
+    //   StoreDb.Edit.cs   = the U and D of CRUD (edit, deactivate, restore)
+    //   StoreDb.Money.cs  = sales, payments, and voids
+    // "Deleting" never removes a row: it sets IsActive = false (deactivated), so history stays whole.
     public static partial class StoreDb
     {
         // The signed-in store's database, like Xpera_TenantA.
@@ -101,18 +106,17 @@ namespace Xpera.infrastructure.data
         {
             using TenantCrmDbContext db = Open();
             HashSet<(string Table, int Id)> notSynced = NotSyncedRecords(db);
-            notSynced.UnionWith(PendingDeletes(db));
 
             var lines = (from l in db.ActivityLogs
                          join u in db.Users on l.UserId equals (int?)u.UserId into doneBy
                          from u in doneBy.DefaultIfEmpty()          // a LEFT JOIN: a line may have no user
                          orderby l.LoggedAt descending, l.ActivityLogId descending
-                         select new { l.ActivityLogId, l.LoggedAt, Who = u == null ? "—" : u.FullName, l.Action, l.TableName, l.RecordId })
+                         select new { l.ActivityLogId, l.LoggedAt, u.FirstName, u.LastName, l.Action, l.TableName, l.RecordId })
                         .ToList();
 
             return lines.Select(l => (l.ActivityLogId, new object[]
             {
-                l.LoggedAt.ToString("MMM d, h:mm tt"), l.Who, l.Action,
+                l.LoggedAt.ToString("MMM d, h:mm tt"), l.FirstName == null ? "—" : l.FirstName + " " + l.LastName, l.Action,
                 l.TableName == null ? "—" : notSynced.Contains((l.TableName, l.RecordId ?? 0)) ? "Not yet synced" : "Synced to cloud"
             })).ToList();
         }
@@ -121,26 +125,12 @@ namespace Xpera.infrastructure.data
         public static List<(string Table, int Count)> NotSyncedCounts()
         {
             using TenantCrmDbContext db = Open();
-            HashSet<(string Table, int Id)> waiting = NotSyncedRecords(db);
-            waiting.UnionWith(PendingDeletes(db));
-            return waiting.GroupBy(r => r.Table)
+            return NotSyncedRecords(db).GroupBy(r => r.Table)
                 .Select(g => (g.Key, g.Count())).OrderByDescending(t => t.Item2).ToList();
         }
 
-        // Records deleted on this PC since the last backup. A deleted row has no IsSynced left to read,
-        // but the cloud still has it until the next backup, so its log lines say "Not yet synced" until then.
-        private static HashSet<(string Table, int Id)> PendingDeletes(TenantCrmDbContext db)
-        {
-            DateTime? lastBackup = CloudBackup.LoadStatus(Session.Store?.Code ?? "").LastSuccess;
-            var deleted = db.ActivityLogs
-                .Where(l => l.TableName != null && l.RecordId != null && l.Action.StartsWith("Deleted")
-                            && (lastBackup == null || l.LoggedAt > lastBackup))
-                .Select(l => new { l.TableName, l.RecordId })
-                .ToList();
-            return new HashSet<(string, int)>(deleted.Select(d => (d.TableName, d.RecordId.Value)));
-        }
-
         // Every record with IsSynced = false, as (table, ID). One line per table that has the flag (see ISyncTracked).
+        // A deactivated or voided record is an edit (IsActive / IsVoided changed), so it shows up here until the backup.
         private static HashSet<(string Table, int Id)> NotSyncedRecords(TenantCrmDbContext db)
         {
             HashSet<(string, int)> records = new HashSet<(string, int)>();
@@ -158,7 +148,37 @@ namespace Xpera.infrastructure.data
             Add<Inquiry>(db.Inquiries.Where(x => !x.IsSynced).Select(x => x.InquiryId));
             Add<Complaint>(db.Complaints.Where(x => !x.IsSynced).Select(x => x.ComplaintId));
             Add<Feedback>(db.Feedback.Where(x => !x.IsSynced).Select(x => x.FeedbackId));
+            Add<Campaign>(db.Campaigns.Where(x => !x.IsSynced).Select(x => x.CampaignId));
+            Add<CampaignTarget>(db.CampaignTargets.Where(x => !x.IsSynced).Select(x => x.CampaignTargetId));
             return records;
+        }
+
+        // ---------- sidebar red dots: what needs someone's attention in each screen ----------
+
+        // Screen name → how many things wait there. 0 = no dot.
+        //   Payments   = overdue balances
+        //   Inquiries  = open ones + waiting ones whose product is available again (call them!)
+        //   Complaints = open ones (nobody has picked them up yet)
+        //   Users      = locked accounts (the Admin should check)
+        //   Campaigns  = customers in a running campaign nobody has told yet (Lab 2, the Follow-ups tab)
+        //   Activity log = records not backed up to the cloud yet
+        public static Dictionary<string, int> Badges()
+        {
+            using TenantCrmDbContext db = Open();
+            DateTime today = DateTime.Today;
+            int overdue = db.Database.SqlQuery<CustomerBalanceRow>($"SELECT CustomerId, FullName, Balance, DueDate, IsActive FROM CustomerBalances")
+                .Count(b => b.Balance > 0 && b.DueDate < today);
+            int inquiries = db.Inquiries.Count(q => q.IsActive && (q.Status == "Open"
+                            || (q.Status == "Waiting for product" && db.Products.Any(p => p.ProductId == q.ProductId && p.IsAvailable))));
+            return new Dictionary<string, int>
+            {
+                ["Payments"] = overdue,
+                ["Inquiries"] = inquiries,
+                ["Complaints"] = db.Complaints.Count(k => k.IsActive && k.Status == "Open"),
+                ["Users"] = db.Users.Count(u => u.IsActive && u.Status == "Locked"),
+                ["Campaigns"] = NotToldYet(db),
+                ["Activity log"] = NotSyncedRecords(db).Count
+            };
         }
 
         // ---------- sign-in (an account locks after 3 wrong passwords) ----------
@@ -171,9 +191,10 @@ namespace Xpera.infrastructure.data
             db.KeepSyncFlags = true;   // the failed-login counter is not store data, so it doesn't make the account "not yet synced"
             User user = db.Users.SingleOrDefault(u => u.Username == username);
             if (user == null) return SignInResult.WrongPassword;
+            if (!user.IsActive) return SignInResult.Inactive;
             if (user.Status == "Locked") return SignInResult.Locked;
 
-            if (!user.PasswordHash.SequenceEqual(Db.HashPassword(username, password)))
+            if (!Db.CheckPassword(user.PasswordHash, username, password))
             {
                 user.FailedLogins++;
                 if (user.FailedLogins >= 3) user.Status = "Locked";
@@ -182,6 +203,7 @@ namespace Xpera.infrastructure.data
             }
 
             user.FailedLogins = 0;
+            if (Db.IsOldHash(user.PasswordHash)) user.PasswordHash = Db.HashPassword(password);   // upgrade to the salted hash
             db.SaveChanges();
             Session.UserId = user.UserId;
             Session.UserName = user.FullName;
@@ -191,11 +213,12 @@ namespace Xpera.infrastructure.data
 
         // ---------- UC-01 staff accounts ----------
 
-        public static List<(int Index, object[] Cells)> Users()
+        // deactivated = true lists the deactivated accounts instead (to restore one).
+        public static List<(int Index, object[] Cells)> Users(bool deactivated = false)
         {
             using TenantCrmDbContext db = Open();
-            return db.Users.OrderBy(u => u.FullName).ToList()
-                .Select(u => (u.UserId, new object[] { u.FullName, u.Username, u.Role, u.Status })).ToList();
+            return db.Users.Where(u => u.IsActive != deactivated).OrderBy(u => u.FirstName).ThenBy(u => u.LastName).ToList()
+                .Select(u => (u.UserId, new object[] { u.FullName, u.Username, u.Role, u.IsActive ? u.Status : "Deactivated" })).ToList();
         }
 
         // Checked in the Add user form, so the problem shows before saving. Usernames are unique in ALL of xpera
@@ -208,14 +231,15 @@ namespace Xpera.infrastructure.data
             return db.Users.Any(u => u.Username == username);
         }
 
-        public static void AddUser(string fullName, string username, string role, string password)
+        public static void AddUser(string firstName, string lastName, string username, string role, string password)
         {
             using TenantCrmDbContext db = Open();
             User user = new User
             {
-                FullName = fullName,
+                FirstName = firstName,
+                LastName = lastName,
                 Username = username.Trim().ToLower(),
-                PasswordHash = Db.HashPassword(username, password),
+                PasswordHash = Db.HashPassword(password),
                 Role = role
             };
             // 1. The Master's CompanyUsers first: its unique index makes sure no other store has this username.
@@ -236,30 +260,31 @@ namespace Xpera.infrastructure.data
 
         // ---------- UC-02 products ----------
 
-        public static List<(int Index, object[] Cells)> Products()
+        public static List<(int Index, object[] Cells)> Products(bool deactivated = false)
         {
             using TenantCrmDbContext db = Open();
             var products = db.Products
+                .Where(p => p.IsActive != deactivated)
                 .OrderBy(p => p.Category).ThenBy(p => p.Name)
                 .Select(p => new
                 {
                     p.ProductId, p.Name, p.Category, p.Price, p.IsAvailable,
-                    Waiting = db.Inquiries.Count(q => q.ProductId == p.ProductId && q.Status == "Waiting for product")
+                    Waiting = db.Inquiries.Count(q => q.IsActive && q.ProductId == p.ProductId && q.Status == "Waiting for product")
                 })
                 .ToList();
 
             return products.Select(p => (p.ProductId, new object[]
             {
-                p.Name, p.Category, Peso(p.Price), p.IsAvailable ? "Available" : "Not available",
+                p.Name, p.Category, Peso(p.Price), deactivated ? "Deactivated" : p.IsAvailable ? "Available" : "Not available",
                 p.Waiting == 0 ? "—" : p.Waiting + " waiting"
             })).ToList();
         }
 
-        // Products for the checkout list: id, name, price, available.
+        // Products for the checkout and inquiry lists: active ones only.
         public static List<(int Id, string Name, decimal Price, bool Available)> ProductChoices()
         {
             using TenantCrmDbContext db = Open();
-            return db.Products.OrderBy(p => p.Category).ThenBy(p => p.Name).ToList()
+            return db.Products.Where(p => p.IsActive).OrderBy(p => p.Category).ThenBy(p => p.Name).ToList()
                 .Select(p => (p.ProductId, p.Name, p.Price, p.IsAvailable)).ToList();
         }
 
@@ -290,24 +315,28 @@ namespace Xpera.infrastructure.data
                 db.SaveChanges();
                 Log<Product>(db, product.Name + " set to " + (available ? "Available" : "Not available"), productId);
             }
-            return db.Inquiries.Count(q => q.ProductId == productId && q.Status == "Waiting for product");
+            return db.Inquiries.Count(q => q.IsActive && q.ProductId == productId && q.Status == "Waiting for product");
         }
 
         // ---------- UC-03 customers ----------
 
-        public static List<(int Index, object[] Cells)> Customers()
+        public static List<(int Index, object[] Cells)> Customers(bool deactivated = false)
         {
             using TenantCrmDbContext db = Open();
-            return db.Database.SqlQuery<CustomerSummaryRow>($"SELECT CustomerId, FullName, Contact, UsuallyBuys, Spent, LastVisit FROM CustomerSummary")
+            bool active = !deactivated;
+            return db.Database.SqlQuery<CustomerSummaryRow>(
+                    $"SELECT CustomerId, FullName, MobileNumber, UsuallyBuys, Spent, LastVisit, IsActive FROM CustomerSummary WHERE IsActive = {active}")
                 .OrderBy(c => c.FullName).ToList()
-                .Select(c => (c.CustomerId, new object[] { c.FullName, c.Contact, c.UsuallyBuys, Peso(c.Spent), Day(c.LastVisit) })).ToList();
+                .Select(c => (c.CustomerId, new object[] { c.FullName, c.MobileNumber, c.UsuallyBuys, Peso(c.Spent), Day(c.LastVisit) })).ToList();
         }
 
+        // Active customers for dropdowns (checkout, inquiries, complaints, feedback).
         public static List<(int Id, string Name)> CustomerChoices()
         {
             using TenantCrmDbContext db = Open();
-            return db.Customers.OrderBy(c => c.FullName).ToList()
-                .Select(c => (c.CustomerId, c.FullName)).ToList();
+            return db.Customers.Where(c => c.IsActive).OrderBy(c => c.FirstName).ThenBy(c => c.LastName)
+                .Select(c => new { c.CustomerId, c.FirstName, c.LastName }).ToList()
+                .Select(c => (c.CustomerId, c.FirstName + " " + c.LastName)).ToList();
         }
 
         // What the checkout shows about a customer.
@@ -315,132 +344,45 @@ namespace Xpera.infrastructure.data
         {
             using TenantCrmDbContext db = Open();
             CustomerSummaryRow summary = db.Database.SqlQuery<CustomerSummaryRow>(
-                $"SELECT CustomerId, FullName, Contact, UsuallyBuys, Spent, LastVisit FROM CustomerSummary WHERE CustomerId = {customerId}").ToList()[0];
+                $"SELECT CustomerId, FullName, MobileNumber, UsuallyBuys, Spent, LastVisit, IsActive FROM CustomerSummary WHERE CustomerId = {customerId}").ToList()[0];
             CustomerBalanceRow balance = db.Database.SqlQuery<CustomerBalanceRow>(
-                $"SELECT CustomerId, FullName, Balance, DueDate FROM CustomerBalances WHERE CustomerId = {customerId}").ToList()[0];
+                $"SELECT CustomerId, FullName, Balance, DueDate, IsActive FROM CustomerBalances WHERE CustomerId = {customerId}").ToList()[0];
             return (summary.FullName, summary.UsuallyBuys, summary.Spent, summary.LastVisit, balance.Balance);
         }
 
         // One customer per mobile number. Numbers are saved like 0956 563 4228 (Rules.FormatMobile).
-        public static bool ContactTaken(string contact, int exceptCustomerId = 0)
+        public static bool ContactTaken(string mobileNumber, int exceptCustomerId = 0)
         {
-            contact = contact.Trim();
+            mobileNumber = mobileNumber.Trim();
             using TenantCrmDbContext db = Open();
-            return db.Customers.Any(c => c.Contact == contact && c.CustomerId != exceptCustomerId);
+            return db.Customers.Any(c => c.MobileNumber == mobileNumber && c.CustomerId != exceptCustomerId);
         }
 
-        public static void AddCustomer(string fullName, string contact, string usuallyBuys)
+        public static void AddCustomer(Customer customer)
         {
             using TenantCrmDbContext db = Open();
-            Customer customer = new Customer { FullName = fullName, Contact = contact, UsuallyBuys = usuallyBuys };
+            customer.CustomerId = 0;
+            customer.CreatedOn = DateTime.Today;
+            customer.IsActive = true;
             db.Customers.Add(customer);
             db.SaveChanges();
-            Log<Customer>(db, "Added customer " + fullName, customer.CustomerId);
-        }
-
-        // ---------- UC-04 sales ----------
-
-        public static List<(int Index, object[] Cells)> Sales()
-        {
-            using TenantCrmDbContext db = Open();
-            var sales = (from s in db.Sales
-                         join c in db.Customers on s.CustomerId equals c.CustomerId
-                         orderby s.SaleDate descending, s.SaleId descending
-                         select new { s.SaleId, s.ReceiptNo, s.SaleDate, c.FullName, s.PaymentType, s.Total })
-                        .ToList();
-
-            // The products in every sale, like "2 x Gaming mouse, Wireless headset".
-            ILookup<int, string> items = (from i in db.SaleItems
-                                          join p in db.Products on i.ProductId equals p.ProductId
-                                          orderby i.SaleItemId
-                                          select new { i.SaleId, i.Quantity, p.Name })
-                                         .ToList()
-                                         .ToLookup(i => i.SaleId, i => (i.Quantity > 1 ? i.Quantity + " x " : "") + i.Name);
-
-            return sales.Select(s => (s.SaleId, new object[]
-            {
-                s.ReceiptNo, Day(s.SaleDate), s.FullName, string.Join(", ", items[s.SaleId]), s.PaymentType, Peso(s.Total)
-            })).ToList();
-        }
-
-        public static string NextReceiptNo()
-        {
-            using TenantCrmDbContext db = Open();
-            return NextReceiptNo(db);
-        }
-
-        // Receipts look like OR-000483. The numbers have the same width, so the highest text is the highest number.
-        private static string NextReceiptNo(TenantCrmDbContext db)
-        {
-            string last = db.Sales.Max(s => (string)s.ReceiptNo);
-            int number = last == null ? 0 : int.Parse(last.Substring(3));
-            return "OR-" + (number + 1).ToString("000000");
-        }
-
-        // Saves the sale and its items together. If anything fails, nothing is saved.
-        public static string SaveSale(int customerId, List<(int ProductId, int Quantity, decimal Price)> items, bool credit, DateTime? dueDate)
-        {
-            using TenantCrmDbContext db = Open();
-            using var transaction = db.Database.BeginTransaction();
-
-            string receipt = NextReceiptNo(db);
-            Sale sale = new Sale
-            {
-                ReceiptNo = receipt,
-                CustomerId = customerId,
-                CashierId = Session.UserId,
-                PaymentType = credit ? "Credit" : "Cash",
-                Total = items.Sum(i => i.Quantity * i.Price),
-                DueDate = credit ? dueDate : null,
-                Items = items.Select(i => new SaleItem { ProductId = i.ProductId, Quantity = i.Quantity, UnitPrice = i.Price }).ToList()
-            };
-            db.Sales.Add(sale);         // EF saves the sale first, then its items with the new SaleId
-            db.SaveChanges();
-            Log<Sale>(db, "Recorded " + sale.PaymentType.ToLower() + " sale " + receipt + " · " + Peso(sale.Total), sale.SaleId);
-
-            transaction.Commit();
-            return receipt;
-        }
-
-        // ---------- UC-05 payments ----------
-
-        // Customers who still owe something. Overdue ones come first.
-        public static List<(int Index, object[] Cells)> Balances()
-        {
-            using TenantCrmDbContext db = Open();
-            DateTime today = DateTime.Today;
-            return db.Database.SqlQuery<CustomerBalanceRow>($"SELECT CustomerId, FullName, Balance, DueDate FROM CustomerBalances")
-                .Where(b => b.Balance > 0).OrderBy(b => b.DueDate).ToList()
-                .Select(b => (b.CustomerId, new object[]
-                {
-                    b.FullName, Peso(b.Balance), Day(b.DueDate),
-                    b.DueDate < today ? "Overdue" : b.DueDate <= today.AddDays(7) ? "Due soon" : "On track"
-                })).ToList();
-        }
-
-        public static void RecordPayment(int customerId, decimal amount)
-        {
-            using TenantCrmDbContext db = Open();
-            Payment payment = new Payment { CustomerId = customerId, Amount = amount, CashierId = Session.UserId };
-            db.Payments.Add(payment);
-            db.SaveChanges();
-            string name = db.Customers.Where(c => c.CustomerId == customerId).Select(c => c.FullName).FirstOrDefault();
-            Log<Payment>(db, "Recorded payment " + Peso(amount) + " from " + name, payment.PaymentId);
+            Log<Customer>(db, "Added customer " + customer.FullName, customer.CustomerId);
         }
 
         // ---------- UC-06 inquiries ----------
 
-        public static List<(int Index, object[] Cells)> Inquiries()
+        public static List<(int Index, object[] Cells)> Inquiries(bool deactivated = false)
         {
             using TenantCrmDbContext db = Open();
             return (from q in db.Inquiries
+                    where q.IsActive != deactivated
                     join c in db.Customers on q.CustomerId equals c.CustomerId
                     join p in db.Products on q.ProductId equals (int?)p.ProductId into asked
                     from p in asked.DefaultIfEmpty()          // a LEFT JOIN: not every inquiry is about a product
                     orderby q.InquiryDate descending, q.InquiryId descending
-                    select new { q.InquiryId, q.InquiryDate, c.FullName, q.Question, Product = p == null ? "—" : p.Name, q.Status })
+                    select new { q.InquiryId, q.InquiryDate, c.FirstName, c.LastName, q.Question, Product = p == null ? "—" : p.Name, q.Status })
                    .ToList()
-                   .Select(q => (q.InquiryId, new object[] { Day(q.InquiryDate), q.FullName, q.Question, q.Product, q.Status })).ToList();
+                   .Select(q => (q.InquiryId, new object[] { Day(q.InquiryDate), q.FirstName + " " + q.LastName, q.Question, q.Product, q.Status })).ToList();
         }
 
         // A product that is not available keeps the inquiry waiting.
@@ -472,15 +414,16 @@ namespace Xpera.infrastructure.data
 
         // ---------- UC-07 complaints ----------
 
-        public static List<(int Index, object[] Cells)> Complaints()
+        public static List<(int Index, object[] Cells)> Complaints(bool deactivated = false)
         {
             using TenantCrmDbContext db = Open();
             return (from k in db.Complaints
+                    where k.IsActive != deactivated
                     join c in db.Customers on k.CustomerId equals c.CustomerId
                     orderby k.ComplaintDate descending, k.ComplaintId descending
-                    select new { k.ComplaintId, k.ComplaintDate, c.FullName, k.Details, k.Type, k.Status })
+                    select new { k.ComplaintId, k.ComplaintDate, c.FirstName, c.LastName, k.Details, k.Type, k.Status })
                    .ToList()
-                   .Select(k => (k.ComplaintId, new object[] { Day(k.ComplaintDate), k.FullName, k.Details, k.Type, k.Status })).ToList();
+                   .Select(k => (k.ComplaintId, new object[] { Day(k.ComplaintDate), k.FirstName + " " + k.LastName, k.Details, k.Type, k.Status })).ToList();
         }
 
         public static void AddComplaint(int customerId, string details, string type)
@@ -504,17 +447,18 @@ namespace Xpera.infrastructure.data
 
         // ---------- UC-08 feedback ----------
 
-        public static List<(int Index, object[] Cells)> Feedback()
+        public static List<(int Index, object[] Cells)> Feedback(bool deactivated = false)
         {
             using TenantCrmDbContext db = Open();
             return (from f in db.Feedback
+                    where f.IsActive != deactivated
                     join c in db.Customers on f.CustomerId equals c.CustomerId
                     orderby f.FeedbackDate descending, f.FeedbackId descending
-                    select new { f.FeedbackId, f.FeedbackDate, c.FullName, f.Rating, f.Comment })
+                    select new { f.FeedbackId, f.FeedbackDate, c.FirstName, c.LastName, f.Rating, f.Comment })
                    .ToList()
                    .Select(f => (f.FeedbackId, new object[]
                    {
-                       Day(f.FeedbackDate), f.FullName, new string('★', f.Rating) + new string('☆', 5 - f.Rating), f.Comment
+                       Day(f.FeedbackDate), f.FirstName + " " + f.LastName, new string('★', f.Rating) + new string('☆', 5 - f.Rating), f.Comment
                    })).ToList();
         }
 

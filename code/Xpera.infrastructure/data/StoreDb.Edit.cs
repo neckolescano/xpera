@@ -3,18 +3,27 @@ using Xpera.domain.entities;
 
 namespace Xpera.infrastructure.data
 {
-    // The U and D of CRUD: editing and deleting records (StoreDb.cs has the C and R).
+    // The U and D of CRUD: editing, deactivating, and restoring records (StoreDb.cs has the C and R).
     //
-    // Every edit and delete:
-    //   - goes through TenantCrmDbContext.SaveChanges, so an edited record becomes "Not yet synced";
-    //   - writes a line to the Activity log;
-    //   - reaches the cloud at the next backup (the backup copies whole tables, so deleted rows disappear there too).
-    //
-    // A delete that would break other records is refused with a plain reason, instead of a database error.
-    // For example a customer with sales can't be deleted: the sales would lose who bought them.
-    // Sales and payments are never deleted on purpose: money records stay, like in a real store.
+    // "Delete" never removes a row. It sets IsActive = false (a soft delete):
+    //   - the record disappears from the lists and dropdowns, but its history (sales, payments, concerns) stays whole;
+    //   - "Show deactivated" in each list finds it again, and Restore brings it back;
+    //   - a deactivated account can't sign in, and its username stays taken so nobody else gets it.
+    // Every edit, deactivate, and restore:
+    //   - goes through TenantCrmDbContext.SaveChanges, so the record becomes "Not yet synced";
+    //   - writes a line to the Activity log, and reaches the cloud at the next backup.
     public static partial class StoreDb
     {
+        // Sets IsActive and logs it. Returns false when it was already like that.
+        private static bool SetActive<T>(TenantCrmDbContext db, T record, Func<T, bool> get, Action<T, bool> set, bool active, string what, int id)
+        {
+            if (record == null || get(record) == active) return false;
+            set(record, active);
+            db.SaveChanges();
+            Log<T>(db, (active ? "Restored " : "Deactivated ") + what, id);
+            return true;
+        }
+
         // ---------- UC-03 customers ----------
 
         public static Customer GetCustomer(int customerId)
@@ -23,43 +32,45 @@ namespace Xpera.infrastructure.data
             return db.Customers.Find(customerId);
         }
 
-        public static void UpdateCustomer(int customerId, string fullName, string contact, string usuallyBuys)
+        public static void UpdateCustomer(int customerId, Customer changes)
         {
             using TenantCrmDbContext db = Open();
             Customer customer = db.Customers.Find(customerId);
             if (customer == null) return;
-            customer.FullName = fullName;
-            customer.Contact = contact;
-            customer.UsuallyBuys = usuallyBuys;
+            customer.FirstName = changes.FirstName;
+            customer.LastName = changes.LastName;
+            customer.MobileNumber = changes.MobileNumber;
+            customer.Email = changes.Email;
+            customer.BirthDate = changes.BirthDate;
+            customer.Sex = changes.Sex;
+            customer.Address = changes.Address;
+            customer.UsuallyBuys = changes.UsuallyBuys;
             if (!db.ChangeTracker.HasChanges()) return;     // nothing changed, nothing to log
             db.SaveChanges();
-            Log<Customer>(db, "Edited customer " + fullName, customerId);
+            Log<Customer>(db, "Edited customer " + customer.FullName, customerId);
         }
 
-        // Returns null when deleted, or the reason it can't be. onlyCheck = just say if it could be deleted
-        // (the screen asks this first, so it can explain before asking "are you sure?").
-        public static string DeleteCustomer(int customerId, bool onlyCheck = false)
+        // A deactivated customer keeps every sale and payment; they just stop showing in lists and dropdowns.
+        // Someone who still owes money stays active, so the balance isn't forgotten.
+        public static string DeactivateCustomer(int customerId, bool onlyCheck = false)
         {
             using TenantCrmDbContext db = Open();
             Customer customer = db.Customers.Find(customerId);
             if (customer == null) return null;
-
-            List<string> uses = new List<string>();
-            void Count(int n, string one, string many) { if (n > 0) uses.Add(n + " " + (n == 1 ? one : many)); }
-            Count(db.Sales.Count(x => x.CustomerId == customerId), "sale", "sales");
-            Count(db.Payments.Count(x => x.CustomerId == customerId), "payment", "payments");
-            Count(db.Inquiries.Count(x => x.CustomerId == customerId), "inquiry", "inquiries");
-            Count(db.Complaints.Count(x => x.CustomerId == customerId), "complaint", "complaints");
-            Count(db.Feedback.Count(x => x.CustomerId == customerId), "feedback", "feedback");
-            if (uses.Count > 0)
-                return customer.FullName + " has " + string.Join(", ", uses) + ". Those records need a customer, so " +
-                       customer.FullName + " can't be deleted.";
+            decimal balance = db.Database.SqlQuery<CustomerBalanceRow>(
+                $"SELECT CustomerId, FullName, Balance, DueDate, IsActive FROM CustomerBalances WHERE CustomerId = {customerId}").ToList()[0].Balance;
+            if (balance > 0)
+                return customer.FullName + " still owes " + Peso(balance) + ". Collect it (or void the credit sale) before deactivating.";
             if (onlyCheck) return null;
-
-            db.Customers.Remove(customer);
-            db.SaveChanges();
-            Log<Customer>(db, "Deleted customer " + customer.FullName, customerId);
+            SetActive(db, customer, c => c.IsActive, (c, v) => c.IsActive = v, false, "customer " + customer.FullName, customerId);
             return null;
+        }
+
+        public static void RestoreCustomer(int customerId)
+        {
+            using TenantCrmDbContext db = Open();
+            Customer customer = db.Customers.Find(customerId);
+            SetActive(db, customer, c => c.IsActive, (c, v) => c.IsActive = v, true, "customer " + customer?.FullName, customerId);
         }
 
         // ---------- UC-02 products ----------
@@ -83,25 +94,19 @@ namespace Xpera.infrastructure.data
             Log<Product>(db, "Edited product " + name + " · " + Money.Peso(price), productId);
         }
 
-        public static string DeleteProduct(int productId, bool onlyCheck = false)
+        // A product the store stopped selling: old sales still show it, new sales and inquiries can't pick it.
+        public static void DeactivateProduct(int productId)
         {
             using TenantCrmDbContext db = Open();
             Product product = db.Products.Find(productId);
-            if (product == null) return null;
+            SetActive(db, product, p => p.IsActive, (p, v) => p.IsActive = v, false, "product " + product?.Name, productId);
+        }
 
-            int sold = db.SaleItems.Count(x => x.ProductId == productId);
-            if (sold > 0)
-                return product.Name + " is in " + sold + (sold == 1 ? " sale" : " sales") +
-                       ", so it can't be deleted. Set it to Not available instead.";
-            int asked = db.Inquiries.Count(x => x.ProductId == productId);
-            if (asked > 0)
-                return asked + (asked == 1 ? " inquiry is" : " inquiries are") + " about " + product.Name + ", so it can't be deleted.";
-            if (onlyCheck) return null;
-
-            db.Products.Remove(product);
-            db.SaveChanges();
-            Log<Product>(db, "Deleted product " + product.Name, productId);
-            return null;
+        public static void RestoreProduct(int productId)
+        {
+            using TenantCrmDbContext db = Open();
+            Product product = db.Products.Find(productId);
+            SetActive(db, product, p => p.IsActive, (p, v) => p.IsActive = v, true, "product " + product?.Name, productId);
         }
 
         // ---------- UC-01 staff accounts ----------
@@ -113,14 +118,15 @@ namespace Xpera.infrastructure.data
         }
 
         // The last Admin must stay an Admin, or nobody could manage the store.
-        public static string UpdateUser(int userId, string fullName, string role)
+        public static string UpdateUser(int userId, string firstName, string lastName, string role)
         {
             using TenantCrmDbContext db = Open();
             User user = db.Users.Find(userId);
             if (user == null) return null;
-            if (user.Role == "Admin" && role != "Admin" && db.Users.Count(u => u.Role == "Admin") == 1)
+            if (user.Role == "Admin" && role != "Admin" && db.Users.Count(u => u.Role == "Admin" && u.IsActive) == 1)
                 return user.FullName + " is the only Admin, so the role has to stay Admin.";
-            user.FullName = fullName;
+            user.FirstName = firstName;
+            user.LastName = lastName;
             user.Role = role;
             if (!db.ChangeTracker.HasChanges()) return null;
             db.SaveChanges();
@@ -135,7 +141,7 @@ namespace Xpera.infrastructure.data
             User user = db.Users.Find(userId);
             if (user == null) return null;
             if (locked && userId == Session.UserId) return "You can't lock your own account.";
-            if (locked && user.Role == "Admin" && db.Users.Count(u => u.Role == "Admin" && u.Status == "Active") == 1)
+            if (locked && user.Role == "Admin" && db.Users.Count(u => u.Role == "Admin" && u.Status == "Active" && u.IsActive) == 1)
                 return user.FullName + " is the only active Admin, so the account can't be locked.";
             user.Status = locked ? "Locked" : "Active";
             user.FailedLogins = 0;
@@ -149,33 +155,32 @@ namespace Xpera.infrastructure.data
             using TenantCrmDbContext db = Open();
             User user = db.Users.Find(userId);
             if (user == null) return;
-            user.PasswordHash = Db.HashPassword(user.Username, newPassword);
+            user.PasswordHash = Db.HashPassword(newPassword);
             user.FailedLogins = 0;
             db.SaveChanges();
             Log<User>(db, "Reset the password of " + user.Username, userId);
         }
 
-        // An account that already did something (sales, payments, activity) stays, so the history keeps its name.
-        // Lock it instead. A new account that was never used can be deleted; its username leaves the Master too.
-        public static string DeleteUser(int userId, bool onlyCheck = false)
+        // Someone who left the store: they can't sign in anymore, but every sale they made keeps their name,
+        // and their username stays taken in the Master (so it can't be given to someone else by mistake).
+        public static string DeactivateUser(int userId, bool onlyCheck = false)
         {
             using TenantCrmDbContext db = Open();
             User user = db.Users.Find(userId);
             if (user == null) return null;
-            if (userId == Session.UserId) return "You can't delete your own account.";
-            if (user.Role == "Admin" && db.Users.Count(u => u.Role == "Admin") == 1)
-                return user.FullName + " is the only Admin, so the account can't be deleted.";
-            bool used = db.Sales.Any(x => x.CashierId == userId) || db.Payments.Any(x => x.CashierId == userId)
-                        || db.ActivityLogs.Any(x => x.UserId == userId);
-            if (used)
-                return user.FullName + " already has sales or activity in the store, so the account can't be deleted. Lock it instead.";
+            if (userId == Session.UserId) return "You can't deactivate your own account.";
+            if (user.Role == "Admin" && db.Users.Count(u => u.Role == "Admin" && u.IsActive) == 1)
+                return user.FullName + " is the only Admin, so the account can't be deactivated.";
             if (onlyCheck) return null;
-
-            db.Users.Remove(user);
-            db.SaveChanges();
-            MasterDb.RemoveUsername(user.Username);      // the username can be used again
-            Log<User>(db, "Deleted account " + user.Username, userId);
+            SetActive(db, user, u => u.IsActive, (u, v) => u.IsActive = v, false, "account " + user.Username, userId);
             return null;
+        }
+
+        public static void RestoreUser(int userId)
+        {
+            using TenantCrmDbContext db = Open();
+            User user = db.Users.Find(userId);
+            SetActive(db, user, u => u.IsActive, (u, v) => u.IsActive = v, true, "account " + user?.Username, userId);
         }
 
         // ---------- UC-06 inquiries ----------
@@ -199,14 +204,11 @@ namespace Xpera.infrastructure.data
             Log<Inquiry>(db, "Edited inquiry: " + Short(question), inquiryId);
         }
 
-        public static void DeleteInquiry(int inquiryId)
+        public static void SetInquiryActive(int inquiryId, bool active)
         {
             using TenantCrmDbContext db = Open();
             Inquiry inquiry = db.Inquiries.Find(inquiryId);
-            if (inquiry == null) return;
-            db.Inquiries.Remove(inquiry);
-            db.SaveChanges();
-            Log<Inquiry>(db, "Deleted inquiry: " + Short(inquiry.Question), inquiryId);
+            SetActive(db, inquiry, q => q.IsActive, (q, v) => q.IsActive = v, active, "inquiry: " + Short(inquiry?.Question ?? ""), inquiryId);
         }
 
         // ---------- UC-07 complaints ----------
@@ -230,14 +232,12 @@ namespace Xpera.infrastructure.data
             Log<Complaint>(db, "Edited " + type.ToLower() + ": " + Short(details), complaintId);
         }
 
-        public static void DeleteComplaint(int complaintId)
+        public static void SetComplaintActive(int complaintId, bool active)
         {
             using TenantCrmDbContext db = Open();
             Complaint complaint = db.Complaints.Find(complaintId);
-            if (complaint == null) return;
-            db.Complaints.Remove(complaint);
-            db.SaveChanges();
-            Log<Complaint>(db, "Deleted " + complaint.Type.ToLower() + ": " + Short(complaint.Details), complaintId);
+            SetActive(db, complaint, k => k.IsActive, (k, v) => k.IsActive = v, active,
+                (complaint?.Type ?? "complaint").ToLower() + ": " + Short(complaint?.Details ?? ""), complaintId);
         }
 
         // ---------- UC-08 feedback ----------
@@ -261,14 +261,11 @@ namespace Xpera.infrastructure.data
             Log<Feedback>(db, "Edited feedback (" + rating + " stars)", feedbackId);
         }
 
-        public static void DeleteFeedback(int feedbackId)
+        public static void SetFeedbackActive(int feedbackId, bool active)
         {
             using TenantCrmDbContext db = Open();
             Feedback feedback = db.Feedback.Find(feedbackId);
-            if (feedback == null) return;
-            db.Feedback.Remove(feedback);
-            db.SaveChanges();
-            Log<Feedback>(db, "Deleted " + feedback.Rating + "-star feedback", feedbackId);
+            SetActive(db, feedback, f => f.IsActive, (f, v) => f.IsActive = v, active, (feedback?.Rating ?? 0) + "-star feedback", feedbackId);
         }
     }
 }

@@ -37,7 +37,7 @@ BEGIN
 
     INSERT INTO @r SELECT @store, 'Newest migration',
         ISNULL((SELECT MAX(MigrationId) FROM __EFMigrationsHistory), 'none')
-        + CASE WHEN EXISTS (SELECT 1 FROM __EFMigrationsHistory WHERE MigrationId LIKE '%AddSyncTracking') THEN '  OK' ELSE '  -> run Update-Database for this store' END;
+        + CASE WHEN EXISTS (SELECT 1 FROM __EFMigrationsHistory WHERE MigrationId LIKE '%AddRetentionCampaigns') THEN '  OK' ELSE '  -> run Update-Database for this store' END;
 
     INSERT INTO @r SELECT @store, 'Transactions (sales + payments, need 200+)',
         CONCAT((SELECT COUNT(*) FROM Sales), ' sales + ', (SELECT COUNT(*) FROM Payments), ' payments',
@@ -62,16 +62,22 @@ BEGIN
                      + (SELECT COUNT(*) FROM Complaints WHERE IsSynced = 0) + (SELECT COUNT(*) FROM Feedback WHERE IsSynced = 0),
                      '' records (0 right after a backup)'')');
 
+    IF OBJECT_ID('Campaigns') IS NOT NULL
+        INSERT INTO @r EXEC (N'
+            SELECT DB_NAME(), ''Lab 2 campaigns'',
+                CONCAT((SELECT COUNT(*) FROM Campaigns), '' campaigns, '', (SELECT COUNT(*) FROM CampaignTargets), '' customers targeted'',
+                       CASE WHEN (SELECT COUNT(*) FROM Campaigns) = 0 THEN ''  (run 08-sample-campaigns.sql for the demo)'' ELSE ''  OK'' END)');
+
     -- Mobile numbers: the app saves them as 0917 555 0142 (11 digits starting with 09).
     INSERT INTO @r
-    SELECT @store, 'Customer with a wrong mobile number', CONCAT('#', CustomerId, ' ', FullName, ': "', Contact, '"  -> fix')
+    SELECT @store, 'Customer with a wrong mobile number', CONCAT('#', CustomerId, ' ', FirstName, ' ', LastName, ': "', MobileNumber, '"  -> fix')
     FROM Customers
-    WHERE REPLACE(Contact, ' ', '') NOT LIKE '09[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
-       OR Contact NOT LIKE '09[0-9][0-9] [0-9][0-9][0-9] [0-9][0-9][0-9][0-9]';
+    WHERE REPLACE(MobileNumber, ' ', '') NOT LIKE '09[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
+       OR MobileNumber NOT LIKE '09[0-9][0-9] [0-9][0-9][0-9] [0-9][0-9][0-9][0-9]';
 
     INSERT INTO @r
-    SELECT @store, 'Two customers with the same mobile', CONCAT(REPLACE(Contact, ' ', ''), ' used ', COUNT(*), ' times  -> fix')
-    FROM Customers GROUP BY REPLACE(Contact, ' ', '') HAVING COUNT(*) > 1;
+    SELECT @store, 'Two customers with the same mobile', CONCAT(REPLACE(MobileNumber, ' ', ''), ' used ', COUNT(*), ' times  -> fix')
+    FROM Customers GROUP BY REPLACE(MobileNumber, ' ', '') HAVING COUNT(*) > 1;
 END
 ELSE
     INSERT INTO @r VALUES ('?', 'Database', DB_NAME() + ' has no xpera tables');

@@ -27,6 +27,7 @@ namespace Xpera.Screens
             subtotalColumn = new DataGridViewTextBoxColumn();
             removeColumn = new DataGridViewTextBoxColumn();
             receiptColumn = new DataGridViewTextBoxColumn();
+            historyActionsColumn = new DataGridViewTextBoxColumn();
             dateColumn = new DataGridViewTextBoxColumn();
             customerColumn = new DataGridViewTextBoxColumn();
             itemsColumn = new DataGridViewTextBoxColumn();
@@ -63,6 +64,10 @@ namespace Xpera.Screens
             totalRow = new Panel();
             saveButton = new Xpera.Controls.RoundButton();
             creditNoteLabel = new Label();
+            rewardButton = new Xpera.Controls.RoundButton();
+            discountRow = new Panel();
+            discountCaptionLabel = new Label();
+            discountValueLabel = new Label();
             totalValueLabel = new Label();
             totalCaptionLabel = new Label();
             subtotalValueLabel = new Label();
@@ -371,7 +376,9 @@ namespace Xpera.Screens
             payBody.Controls.Add(segPanel);
             payBody.Controls.Add(dueLabel);
             payBody.Controls.Add(dueDatePicker);
+            payBody.Controls.Add(rewardButton);
             payBody.Controls.Add(subtotalRow);
+            payBody.Controls.Add(discountRow);
             payBody.Controls.Add(totalRow);
             payBody.Controls.Add(creditNoteLabel);
             payBody.Controls.Add(saveButton);
@@ -401,7 +408,7 @@ namespace Xpera.Screens
             cashButton.Name = "cashButton";
             cashButton.Size = new Size(160, 36);
             cashButton.TabIndex = 0;
-            cashButton.Text = "Cash";
+            cashButton.Text = "Pay now";
             cashButton.Click += cashButton_Click;
             //
             // creditButton
@@ -429,6 +436,47 @@ namespace Xpera.Screens
             dueDatePicker.Size = new Size(320, 40);
             dueDatePicker.TabIndex = 3;
             dueDatePicker.ValueChanged += dueDatePicker_ValueChanged;
+            //
+            // rewardButton: shows only when the customer has a campaign reward they can use today (Lab 2)
+            //
+            rewardButton.Dashed = true;
+            rewardButton.Margin = new Padding(0, 0, 0, 14);
+            rewardButton.Name = "rewardButton";
+            rewardButton.Size = new Size(320, 40);
+            rewardButton.TabIndex = 10;
+            rewardButton.Tag = "keep";
+            rewardButton.Text = "Use reward";
+            rewardButton.Visible = false;
+            rewardButton.Click += rewardButton_Click;
+            //
+            // discountRow: the reward taken off (shows only when a reward is applied)
+            //
+            discountRow.Controls.Add(discountValueLabel);
+            discountRow.Controls.Add(discountCaptionLabel);
+            discountRow.Margin = new Padding(0, 0, 0, 6);
+            discountRow.Name = "discountRow";
+            discountRow.Size = new Size(320, 24);
+            discountRow.TabIndex = 11;
+            discountRow.Visible = false;
+            //
+            // discountCaptionLabel
+            //
+            discountCaptionLabel.Dock = DockStyle.Left;
+            discountCaptionLabel.Name = "discountCaptionLabel";
+            discountCaptionLabel.Size = new Size(200, 22);
+            discountCaptionLabel.TabIndex = 0;
+            discountCaptionLabel.Tag = "muted";
+            discountCaptionLabel.Text = "Reward";
+            discountCaptionLabel.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // discountValueLabel
+            //
+            discountValueLabel.Dock = DockStyle.Fill;
+            discountValueLabel.Name = "discountValueLabel";
+            discountValueLabel.Size = new Size(120, 22);
+            discountValueLabel.TabIndex = 1;
+            discountValueLabel.Text = "−₱0";
+            discountValueLabel.TextAlign = ContentAlignment.MiddleRight;
             //
             // subtotalRow
             //
@@ -576,7 +624,7 @@ namespace Xpera.Screens
             //
             // historyGrid
             //
-            historyGrid.Columns.AddRange(new DataGridViewColumn[] { receiptColumn, dateColumn, customerColumn, itemsColumn, typeColumn, amountColumn });
+            historyGrid.Columns.AddRange(new DataGridViewColumn[] { receiptColumn, dateColumn, customerColumn, itemsColumn, typeColumn, amountColumn, historyActionsColumn });
             historyGrid.Dock = DockStyle.Fill;
             historyGrid.Name = "historyGrid";
             historyGrid.Size = new Size(948, 408);
@@ -724,6 +772,14 @@ namespace Xpera.Screens
             receiptLabel.TabIndex = 10;
             receiptLabel.Tag = "muted";
             receiptLabel.Text = "Receipt OR-000000  ·  cashier name";
+            // 
+            // historyActionsColumn
+            // 
+            historyActionsColumn.HeaderText = "";
+            historyActionsColumn.Name = "actionsColumn";
+            historyActionsColumn.ReadOnly = true;
+            historyActionsColumn.SortMode = DataGridViewColumnSortMode.NotSortable;
+            historyActionsColumn.ToolTipText = "Void";
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
             Controls.Add(bodyPanel);
@@ -814,6 +870,11 @@ namespace Xpera.Screens
         private Label historyCountLabel;
         private Xpera.Controls.SearchBox historySearchBox;
         private Label historySubLabel;
+        private DataGridViewTextBoxColumn historyActionsColumn;
+        private Xpera.Controls.RoundButton rewardButton;
+        private Panel discountRow;
+        private Label discountCaptionLabel;
+        private Label discountValueLabel;
         private Label historyTitleLabel;
     }
 }

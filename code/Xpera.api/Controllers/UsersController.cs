@@ -14,15 +14,16 @@ namespace Xpera.api.Controllers
         [HttpPost]
         public IActionResult Add(NewUser user) => InStore(() =>
         {
-            string? problem = Rules.CheckPersonName(user.FullName) ?? Rules.CheckUsername(user.Username?.Trim().ToLower());
+            string? problem = Rules.CheckNamePart("First name", user.FirstName) ?? Rules.CheckNamePart("Last name", user.LastName)
+                ?? Rules.CheckUsername(user.Username?.Trim().ToLower());
             Require(problem == null, problem);
             Require(!StoreDb.UsernameTaken(user.Username), "That username is already taken.");
             Require(Choices.Roles.Contains(user.Role), "Role must be " + string.Join(", ", Choices.Roles) + ".");
             Require(Rules.CheckPassword(user.Password) == null, Rules.CheckPassword(user.Password));
-            StoreDb.AddUser(user.FullName.Trim(), user.Username, user.Role, user.Password);
+            StoreDb.AddUser(user.FirstName.Trim(), user.LastName.Trim(), user.Username, user.Role, user.Password);
             return null;
         }, "Admin");
     }
 
-    public record NewUser(string FullName, string Username, string Role, string Password);
+    public record NewUser(string FirstName, string LastName, string Username, string Role, string Password);
 }

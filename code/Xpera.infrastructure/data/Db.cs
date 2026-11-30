@@ -86,9 +86,38 @@ namespace Xpera.infrastructure.data
             return online;
         }
 
-        // The same hash the SQL scripts make: SHA-256 of "username:password".
-        // The database only ever keeps this hash, never the password itself.
-        public static byte[] HashPassword(string username, string password)
+        // ---------- passwords ----------
+        // New passwords: PBKDF2 (SHA-256, 100,000 rounds) with a random 16-byte salt, stored as salt + hash (48 bytes).
+        // The salt makes two equal passwords look different, and the 100,000 rounds make guessing slow for an attacker.
+        // Older accounts (and the sample SQL scripts) have the simple SHA-256 of "username:password" (32 bytes);
+        // they still sign in, and the first good sign-in replaces it with the new kind (StoreDb.SignIn).
+        private const int SaltSize = 16, HashSize = 32, Rounds = 100_000;
+
+        public static byte[] HashPassword(string password)
+        {
+            byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
+            byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Rounds, HashAlgorithmName.SHA256, HashSize);
+            return salt.Concat(hash).ToArray();
+        }
+
+        // True when the password matches the stored hash (either kind).
+        public static bool CheckPassword(byte[] stored, string username, string password)
+        {
+            if (stored == null) return false;
+            if (stored.Length == SaltSize + HashSize)
+            {
+                byte[] salt = stored.Take(SaltSize).ToArray();
+                byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Rounds, HashAlgorithmName.SHA256, HashSize);
+                return CryptographicOperations.FixedTimeEquals(hash, stored.Skip(SaltSize).ToArray());
+            }
+            return CryptographicOperations.FixedTimeEquals(OldHash(username, password), stored);
+        }
+
+        // True for an account still on the old hash, so sign-in can upgrade it.
+        public static bool IsOldHash(byte[] stored) => stored != null && stored.Length != SaltSize + HashSize;
+
+        // The old hash the sample SQL scripts make: SHA-256 of "username:password".
+        public static byte[] OldHash(string username, string password)
         {
             return SHA256.HashData(Encoding.Unicode.GetBytes(username.Trim().ToLower() + ":" + password));
         }

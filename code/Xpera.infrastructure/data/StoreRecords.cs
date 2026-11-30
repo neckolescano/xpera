@@ -11,7 +11,7 @@ namespace Xpera.infrastructure.data
         public static List<User> Users()
         {
             using TenantCrmDbContext db = Open();
-            return db.Users.AsNoTracking().OrderBy(x => x.FullName).ToList();
+            return db.Users.AsNoTracking().OrderBy(x => x.FirstName).ThenBy(x => x.LastName).ToList();
         }
 
         public static List<Product> Products()
@@ -23,7 +23,7 @@ namespace Xpera.infrastructure.data
         public static List<Customer> Customers()
         {
             using TenantCrmDbContext db = Open();
-            return db.Customers.AsNoTracking().OrderBy(x => x.FullName).ToList();
+            return db.Customers.AsNoTracking().OrderBy(x => x.FirstName).ThenBy(x => x.LastName).ToList();
         }
 
         // Every sale with its items, newest first.

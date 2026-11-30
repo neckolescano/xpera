@@ -15,6 +15,8 @@ namespace Xpera
             public Label Note;
             public Func<int, string> NoteText;
             public Func<string, string> Rule;      // the field's own check (Rules.cs); returns the problem or null
+            public bool Optional;                  // may be left empty (like Email)
+            public bool BesideLast;                // sits on the right half, next to the field before it
         }
 
         private readonly List<Field> _fields = new List<Field>();
@@ -76,15 +78,59 @@ namespace Xpera
             AddField(label, MakeInput(hint, "", InputKind.Username, Rules.UsernameLength), Rules.CheckUsername);
         }
 
-        public void AddPasswordField(string label, string hint = "At least 6 characters")
+        // hidden = dots instead of letters (a manager typing their own password). A new temporary password stays visible
+        // so the Admin can read it out to the new staff member.
+        public void AddPasswordField(string label, string hint = "At least 6 characters", bool hidden = false)
         {
-            AddField(label, MakeInput(hint, "", InputKind.Any, Rules.PasswordMax), Rules.CheckPassword);
+            InputBox input = MakeInput(hint, "", InputKind.Any, Rules.PasswordMax);
+            input.UseSystemPasswordChar = hidden;
+            AddField(label, input, hidden ? null : Rules.CheckPassword);
+        }
+
+        // First name or last name on its own (people have both, in separate columns).
+        public void AddNamePartField(string label, string hint = "")
+        {
+            AddField(label, MakeInput(hint, "", InputKind.Name, Rules.NamePartLength), text => Rules.CheckNamePart(label, text));
+        }
+
+        // Optional email: empty is fine; anything typed must look like a real email.
+        public void AddEmailField(string label, string hint = "Like juan@gmail.com (optional)")
+        {
+            AddField(label, MakeInput(hint, "", InputKind.Any, Rules.EmailLength), Rules.CheckEmail);
+            _fields[_fields.Count - 1].Optional = true;
+        }
+
+        // A date typed as MM/DD/YYYY (faster than clicking back through years in a calendar).
+        // check = the rule for that date, like Rules.CheckBirthDate.
+        public void AddDateField(string label, Func<DateTime?, string> check, string hint = "MM/DD/YYYY")
+        {
+            AddField(label, MakeInput(hint, "", InputKind.Date, 10), text => check(ParseDate(text)) ?? (ParseDate(text) == null ? "Type the date as MM/DD/YYYY, like 03/25/2001." : null));
+        }
+
+        public static DateTime? ParseDate(string text)
+        {
+            return DateTime.TryParseExact((text ?? "").Trim(), new[] { "MM/dd/yyyy", "M/d/yyyy" },
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateTime date) ? date : null;
+        }
+
+        // Free text that may be left empty.
+        public void AddOptionalTextField(string label, string hint = "", int maxLength = Rules.QuestionLength)
+        {
+            AddField(label, MakeInput(hint, "", InputKind.Any, maxLength), text => text == "" ? null : Rules.CheckText(label, text, maxLength));
+            _fields[_fields.Count - 1].Optional = true;
         }
 
         // A money field: a ₱ sign inside the box; only numbers and one dot can be typed.
         public void AddMoneyField(string label, string hint = "0")
         {
             AddField(label, MakeInput(hint, "₱", InputKind.Money, 11), text => Rules.CheckMoney(label, Money.ParsePeso(text)));
+        }
+
+        // A whole number (digits only), like a campaign's goal of 10 customers. min..max is checked on Save.
+        public void AddNumberField(string label, string hint, int min, int max)
+        {
+            AddField(label, MakeInput(hint, "", InputKind.Digits, max.ToString().Length),
+                text => int.TryParse(text, out int n) && n >= min && n <= max ? null : label + " must be a number from " + min + " to " + max + ".");
         }
 
         public ChoiceBox AddChoiceField(string label, string[] choices)
@@ -121,6 +167,19 @@ namespace Xpera
             return input;
         }
 
+        // Puts the field just added next to the one before it (two half-width fields on one row),
+        // so long forms like Add customer still fit on a laptop screen.
+        public void SideBySide()
+        {
+            _fields[_fields.Count - 1].BesideLast = true;
+        }
+
+        // A dropdown that starts empty ("Choose one"), so nobody saves the first option by accident (like Sex).
+        public void StartEmpty(int field)
+        {
+            ((ChoiceBox)_fields[field].Input).SelectedIndex = -1;
+        }
+
         private void AddField(string label, Control input, Func<string, string> rule = null)
         {
             input.AccessibleName = label;
@@ -131,14 +190,21 @@ namespace Xpera
         {
             base.OnLoad(e);
             int y = ContentTop;
-            foreach (Field field in _fields)
+            int half = (ContentWidth - 14) / 2;
+            for (int i = 0; i < _fields.Count; i++)
             {
+                Field field = _fields[i];
+                bool left = i + 1 < _fields.Count && _fields[i + 1].BesideLast;   // the next field sits on my right
+                int x = field.BesideLast ? Side + half + 14 : Side;
+                int width = field.BesideLast || left ? half : ContentWidth;
+                if (field.BesideLast) y -= 23 + Sizes.Field + 16;                 // same row as the field before
+
                 field.Caption = new Label { Text = field.Label, Font = Ui.UiFont(9F, true), AutoSize = false };
-                field.Caption.SetBounds(Side, y, ContentWidth, 20);
+                field.Caption.SetBounds(x, y, width, 20);
                 Controls.Add(field.Caption);
                 y += 23;
 
-                field.Input.SetBounds(Side, y, ContentWidth, Sizes.Field);
+                field.Input.SetBounds(x, y, width, Sizes.Field);
                 Controls.Add(field.Input);
                 y += Sizes.Field;
 
@@ -184,7 +250,7 @@ namespace Xpera
             string[] values = _fields.Select(f => f.Input.Text.Trim()).ToArray();
             for (int i = 0; i < values.Length; i++)
             {
-                if (values[i].Length > 0) continue;
+                if (values[i].Length > 0 || _fields[i].Optional) continue;
                 _problem.Text = "Fill in " + _fields[i].Label.ToLower() + ".";
                 if (_fields[i].Input is InputBox box) box.FocusInput(); else _fields[i].Input.Focus();
                 return;

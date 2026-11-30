@@ -6,6 +6,7 @@ namespace Xpera.Screens
     public partial class UsersScreen : UserControl, IHeaderActions
     {
         private readonly PagedList _list;
+        private bool _deactivated;      // true = the list shows deactivated accounts (people who left)
 
         public UsersScreen()
         {
@@ -15,6 +16,7 @@ namespace Xpera.Screens
             Ui.ShowAsTags(grid, "roleColumn", "statusColumn");
             _list = new PagedList(grid, pager, countLabel, "accounts", RowsWithStats);
             Ui.AddRowActions(grid, UserActions);
+            Ui.AddDeactivatedToggle(toolbarPanel, on => { _deactivated = on; _list.Refresh(); });
             Load += (sender, e) => _list.Refresh();
             VisibleChanged += (sender, e) => { if (Visible) _list.Refresh(); };
         }
@@ -47,7 +49,7 @@ namespace Xpera.Screens
         // Every record, in order. The list shows one page of these at a time.
         private List<(int Index, object[] Cells)> Rows()
         {
-            return StoreDb.Users();
+            return StoreDb.Users(_deactivated);
         }
 
         private void searchBox_TextChanged(object sender, EventArgs e)
@@ -58,16 +60,18 @@ namespace Xpera.Screens
         private void addButton_Click(object sender, EventArgs e)
         {
             EntryForm form = new EntryForm("Add user", "Give them the temporary password in person. They can sign in right away.", "Add user");
-            form.AddNameField("Full name", "Like Alyssa Ramos");
+            form.AddNamePartField("First name", "Like Alyssa");
+            form.AddNamePartField("Last name", "Like Ramos");
+            form.SideBySide();
             form.AddUsernameField("Username", "Like cashier02");
             form.AddChoiceField("Role", Choices.Roles);
             form.AddPasswordField("Temporary password");
-            form.Check = values => StoreDb.UsernameTaken(values[1]) ? "That username is already taken. Try another one." : null;
+            form.Check = values => StoreDb.UsernameTaken(values[2]) ? "That username is already taken. Try another one." : null;
             if (form.ShowModal(this) != DialogResult.OK) return;
 
             try
             {
-                StoreDb.AddUser(form.Values[0], form.Values[1], form.Values[2], form.Values[3]);
+                StoreDb.AddUser(form.Values[0], form.Values[1], form.Values[2], form.Values[3], form.Values[4]);
             }
             catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException || ex is Microsoft.Data.SqlClient.SqlException)
             {
@@ -76,11 +80,13 @@ namespace Xpera.Screens
             _list.Refresh();
         }
 
-        // ---------- Update and Delete (the U and D of CRUD) ----------
+        // ---------- Update and Deactivate (the U and D of CRUD) ----------
 
-        // A locked account gets Unlock; an active one gets Lock (instead of deleting someone with history).
+        // A locked account gets Unlock; an active one gets Lock. Someone who left the store is Deactivated, not deleted.
         private (string, Action)[] UserActions(int id)
         {
+            if (_deactivated)
+                return new (string, Action)[] { ("Restore account", () => { StoreDb.RestoreUser(id); _list.Refresh(); }) };
             User user = StoreDb.GetUser(id);
             bool locked = user != null && user.Status == "Locked";
             return new (string, Action)[]
@@ -88,7 +94,7 @@ namespace Xpera.Screens
                 ("Edit account", () => EditUser(id)),
                 (locked ? "Unlock" : "Lock", () => SetLocked(id, !locked)),
                 ("Reset password", () => ResetPassword(id)),
-                ("Delete", () => DeleteUser(id))
+                ("Deactivate", () => DeactivateUser(id))
             };
         }
 
@@ -97,13 +103,16 @@ namespace Xpera.Screens
             User user = StoreDb.GetUser(id);
             if (user == null) return;
             EntryForm form = new EntryForm("Edit account", "The username stays " + user.Username + ". It's how this person signs in.", "Save changes");
-            form.AddNameField("Full name", "Like Alyssa Ramos");
+            form.AddNamePartField("First name", "Like Alyssa");
+            form.AddNamePartField("Last name", "Like Ramos");
+            form.SideBySide();
             form.AddChoiceField("Role", Choices.Roles);
-            form.SetValue(0, user.FullName);
-            form.SetChoice(1, Array.IndexOf(Choices.Roles, user.Role));
+            form.SetValue(0, user.FirstName);
+            form.SetValue(1, user.LastName);
+            form.SetChoice(2, Array.IndexOf(Choices.Roles, user.Role));
             if (form.ShowModal(this) != DialogResult.OK) return;
 
-            string problem = StoreDb.UpdateUser(id, form.Values[0], form.Values[1]);
+            string problem = StoreDb.UpdateUser(id, form.Values[0].Trim(), form.Values[1].Trim(), form.Values[2]);
             if (problem != null) Notice.Show(this, "Not saved", problem, NoticeKind.Warning);
             _list.Refresh();
         }
@@ -132,26 +141,13 @@ namespace Xpera.Screens
             _list.Refresh();
         }
 
-        private void DeleteUser(int id)
+        // Someone who left: they can't sign in, their sales keep their name, and the username stays reserved.
+        private void DeactivateUser(int id)
         {
             User user = StoreDb.GetUser(id);
             if (user == null) return;
-            ConfirmDelete("account", user.FullName + " (" + user.Username + ")", () => StoreDb.DeleteUser(id, onlyCheck: true), () => StoreDb.DeleteUser(id));
-        }
-
-        // Asks "are you sure?" unless the record can't be deleted at all, then deletes it.
-        // check / delete come from StoreDb: they return the reason it can't be deleted, or null.
-        private void ConfirmDelete(string what, string name, Func<string> check, Action delete)
-        {
-            string problem = check();
-            if (problem != null)
-            {
-                Notice.Show(this, "Can't delete", problem, NoticeKind.Warning);
-                return;
-            }
-            if (!Notice.Confirm(this, "Delete " + what + "?", name + " will be removed. This can't be undone.", "Delete")) return;
-            delete();
-            _list.Refresh();
+            Ui.ConfirmDeactivate(this, "account", user.FullName + " (" + user.Username + ")",
+                () => StoreDb.DeactivateUser(id, onlyCheck: true), () => StoreDb.DeactivateUser(id), _list.Refresh);
         }
     }
 }

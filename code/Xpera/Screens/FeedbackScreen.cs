@@ -6,6 +6,7 @@ namespace Xpera.Screens
     public partial class FeedbackScreen : UserControl, IHeaderActions
     {
         private readonly PagedList _list;
+        private bool _deactivated;      // true = the list shows deactivated records (to restore one)
 
         public FeedbackScreen()
         {
@@ -13,7 +14,10 @@ namespace Xpera.Screens
             Ui.StyleGrid(grid);
             Ui.StylePrimary(addButton);
             _list = new PagedList(grid, pager, countLabel, "entries", RowsWithStats);
-            Ui.AddRowActions(grid, id => new (string, Action)[] { ("Edit feedback", () => EditFeedback(id)), ("Delete", () => DeleteFeedback(id)) });
+            Ui.AddRowActions(grid, id => _deactivated
+                ? new (string, Action)[] { ("Restore feedback", () => { StoreDb.SetFeedbackActive(id, true); _list.Refresh(); }) }
+                : new (string, Action)[] { ("Edit feedback", () => EditFeedback(id)), ("Deactivate", () => DeactivateFeedback(id)) });
+            Ui.AddDeactivatedToggle(toolbarPanel, on => { _deactivated = on; _list.Refresh(); });
             Load += (sender, e) => _list.Refresh();
             VisibleChanged += (sender, e) => { if (Visible) _list.Refresh(); };
         }
@@ -46,7 +50,7 @@ namespace Xpera.Screens
         // Every record, in order. The list shows one page of these at a time.
         private List<(int Index, object[] Cells)> Rows()
         {
-            return StoreDb.Feedback();
+            return StoreDb.Feedback(_deactivated);
         }
 
         private void searchBox_TextChanged(object sender, EventArgs e)
@@ -93,26 +97,12 @@ namespace Xpera.Screens
             _list.Refresh();
         }
 
-        private void DeleteFeedback(int id)
+        // Not erased: hidden from the list (and the dashboard), kept in the database for the record.
+        private void DeactivateFeedback(int id)
         {
             Feedback feedback = StoreDb.GetFeedback(id);
             if (feedback == null) return;
-            ConfirmDelete("feedback", "This " + feedback.Rating + "-star feedback", () => null, () => StoreDb.DeleteFeedback(id));
-        }
-
-        // Asks "are you sure?" unless the record can't be deleted at all, then deletes it.
-        // check / delete come from StoreDb: they return the reason it can't be deleted, or null.
-        private void ConfirmDelete(string what, string name, Func<string> check, Action delete)
-        {
-            string problem = check();
-            if (problem != null)
-            {
-                Notice.Show(this, "Can't delete", problem, NoticeKind.Warning);
-                return;
-            }
-            if (!Notice.Confirm(this, "Delete " + what + "?", name + " will be removed. This can't be undone.", "Delete")) return;
-            delete();
-            _list.Refresh();
+            Ui.ConfirmDeactivate(this, "feedback", "This " + feedback.Rating + "-star feedback", null, () => StoreDb.SetFeedbackActive(id, false), _list.Refresh);
         }
     }
 }

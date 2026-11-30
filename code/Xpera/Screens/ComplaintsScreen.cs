@@ -6,6 +6,7 @@ namespace Xpera.Screens
     public partial class ComplaintsScreen : UserControl, IHeaderActions
     {
         private readonly PagedList _list;
+        private bool _deactivated;      // true = the list shows deactivated records (to restore one)
 
         public ComplaintsScreen()
         {
@@ -15,7 +16,10 @@ namespace Xpera.Screens
             Ui.MakeDropdown(grid, "statusColumn", Choices.ComplaintStatus, StoreDb.SetComplaintStatus);
             Ui.ShowAsTags(grid, "typeColumn");
             _list = new PagedList(grid, pager, countLabel, "complaints", RowsWithStats);
-            Ui.AddRowActions(grid, id => new (string, Action)[] { ("Edit complaint", () => EditComplaint(id)), ("Delete", () => DeleteComplaint(id)) });
+            Ui.AddRowActions(grid, id => _deactivated
+                ? new (string, Action)[] { ("Restore complaint", () => { StoreDb.SetComplaintActive(id, true); _list.Refresh(); }) }
+                : new (string, Action)[] { ("Edit complaint", () => EditComplaint(id)), ("Deactivate", () => DeactivateComplaint(id)) });
+            Ui.AddDeactivatedToggle(toolbarPanel, on => { _deactivated = on; _list.Refresh(); });
             Load += (sender, e) => _list.Refresh();
             VisibleChanged += (sender, e) => { if (Visible) _list.Refresh(); };
         }
@@ -47,7 +51,7 @@ namespace Xpera.Screens
         // Every record, in order. The list shows one page of these at a time.
         private List<(int Index, object[] Cells)> Rows()
         {
-            return StoreDb.Complaints();
+            return StoreDb.Complaints(_deactivated);
         }
 
         private void searchBox_TextChanged(object sender, EventArgs e)
@@ -88,26 +92,12 @@ namespace Xpera.Screens
             _list.Refresh();
         }
 
-        private void DeleteComplaint(int id)
+        // Not erased: hidden from the list (and the dashboard), kept in the database for the record.
+        private void DeactivateComplaint(int id)
         {
             Complaint complaint = StoreDb.GetComplaint(id);
             if (complaint == null) return;
-            ConfirmDelete(complaint.Type.ToLower(), "\"" + complaint.Details + "\"", () => null, () => StoreDb.DeleteComplaint(id));
-        }
-
-        // Asks "are you sure?" unless the record can't be deleted at all, then deletes it.
-        // check / delete come from StoreDb: they return the reason it can't be deleted, or null.
-        private void ConfirmDelete(string what, string name, Func<string> check, Action delete)
-        {
-            string problem = check();
-            if (problem != null)
-            {
-                Notice.Show(this, "Can't delete", problem, NoticeKind.Warning);
-                return;
-            }
-            if (!Notice.Confirm(this, "Delete " + what + "?", name + " will be removed. This can't be undone.", "Delete")) return;
-            delete();
-            _list.Refresh();
+            Ui.ConfirmDeactivate(this, complaint.Type.ToLower(), "\"" + complaint.Details + "\"", null, () => StoreDb.SetComplaintActive(id, false), _list.Refresh);
         }
     }
 }

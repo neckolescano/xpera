@@ -11,13 +11,14 @@ DECLARE @today DATE = CAST(GETDATE() AS DATE);
 DECLARE @p NVARCHAR(10) = CASE DB_NAME() WHEN N'Xpera_TenantB' THEN N'arcade.' WHEN N'Xpera_TenantC' THEN N'hub.' ELSE N'' END;
 
 -- The password hash is SHA-256 of "username:password", the same as Db.HashPassword in the app.
-INSERT INTO Users (FullName, Username, PasswordHash, Role)
-SELECT FullName, @p + Username, HASHBYTES('SHA2_256', @p + Username + N':xpera123'), Role
+-- (Old-style SHA-256 hashes: the app upgrades each one to a salted PBKDF2 hash at its first sign-in.)
+INSERT INTO Users (FirstName, LastName, Username, PasswordHash, Role)
+SELECT FirstName, LastName, @p + Username, HASHBYTES('SHA2_256', @p + Username + N':xpera123'), Role
 FROM (VALUES
-    (N'Mark Villanueva', N'owner',     N'Admin'),
-    (N'Alyssa Ramos',    N'cashier01', N'Cashier'),
-    (N'Ben Torres',      N'staff01',   N'Staff'),
-    (N'Joy Santiago',    N'staff02',   N'Staff')) v(FullName, Username, Role);
+    (N'Mark',   N'Villanueva', N'owner',     N'Admin'),
+    (N'Alyssa', N'Ramos',      N'cashier01', N'Cashier'),
+    (N'Ben',    N'Torres',     N'staff01',   N'Staff'),
+    (N'Joy',    N'Santiago',   N'staff02',   N'Staff')) v(FirstName, LastName, Username, Role);
 
 INSERT INTO Products (Name, Category, Price, IsAvailable) VALUES
     (N'RTX 5070 Ti 16GB',    N'Graphics cards', 48995, 0),
@@ -29,29 +30,29 @@ INSERT INTO Products (Name, Category, Price, IsAvailable) VALUES
     (N'Gaming mouse',        N'Peripherals',     2990, 1),
     (N'Wireless headset',    N'Peripherals',     6450, 1);
 
-INSERT INTO Customers (FullName, Contact, UsuallyBuys, CreatedOn) VALUES
-    (N'Nina Go',     N'0917 555 0188', N'Mice, pads',    DATEADD(DAY, -120, @today)),
-    (N'Ria Mendoza', N'0918 555 0164', N'Headsets',      DATEADD(DAY, -90,  @today)),
-    (N'Marco Reyes', N'0917 555 0142', N'GPUs, cooling', DATEADD(DAY, -80,  @today)),
-    (N'Alyssa Tan',  N'0918 555 0193', N'Peripherals',   DATEADD(DAY, -70,  @today)),
-    (N'Jomar Cruz',  N'0927 555 0108', N'RAM, storage',  DATEADD(DAY, -60,  @today)),
-    (N'Bea Santos',  N'0915 555 0176', N'Monitors',      DATEADD(DAY, -50,  @today)),
-    (N'Paolo Diaz',  N'0919 555 0121', N'Full builds',   DATEADD(DAY, -45,  @today)),
-    (N'Kyle Lim',    N'0995 555 0130', N'Keyboards',     DATEADD(DAY, -40,  @today));
+INSERT INTO Customers (FirstName, LastName, MobileNumber, UsuallyBuys, CreatedOn) VALUES
+    (N'Nina', N'Go',     N'0917 555 0188', N'Mice, pads',    DATEADD(DAY, -120, @today)),
+    (N'Ria', N'Mendoza', N'0918 555 0164', N'Headsets',      DATEADD(DAY, -90,  @today)),
+    (N'Marco', N'Reyes', N'0917 555 0142', N'GPUs, cooling', DATEADD(DAY, -80,  @today)),
+    (N'Alyssa', N'Tan',  N'0918 555 0193', N'Peripherals',   DATEADD(DAY, -70,  @today)),
+    (N'Jomar', N'Cruz',  N'0927 555 0108', N'RAM, storage',  DATEADD(DAY, -60,  @today)),
+    (N'Bea', N'Santos',  N'0915 555 0176', N'Monitors',      DATEADD(DAY, -50,  @today)),
+    (N'Paolo', N'Diaz',  N'0919 555 0121', N'Full builds',   DATEADD(DAY, -45,  @today)),
+    (N'Kyle', N'Lim',    N'0995 555 0130', N'Keyboards',     DATEADD(DAY, -40,  @today));
 
--- Sales: receipt, days ago, customer, cash or credit, days until due (credit only).
+-- Sales: receipt, days ago, customer, paid now or credit, days until due (credit only).
 DECLARE @sales TABLE (ReceiptNo NVARCHAR(20), DaysAgo INT, Customer NVARCHAR(80), PaymentType NVARCHAR(10), DueIn INT NULL);
 INSERT INTO @sales VALUES
-    (N'OR-000470', 85, N'Nina Go',     N'Cash',   NULL),
+    (N'OR-000470', 85, N'Nina Go',     N'Paid',   NULL),
     (N'OR-000471', 40, N'Paolo Diaz',  N'Credit', 15),
     (N'OR-000472', 35, N'Jomar Cruz',  N'Credit', 15),
-    (N'OR-000473', 20, N'Bea Santos',  N'Cash',   NULL),
-    (N'OR-000474', 16, N'Kyle Lim',    N'Cash',   NULL),
-    (N'OR-000475', 14, N'Alyssa Tan',  N'Cash',   NULL),
-    (N'OR-000476', 10, N'Ria Mendoza', N'Cash',   NULL),
+    (N'OR-000473', 20, N'Bea Santos',  N'Paid',   NULL),
+    (N'OR-000474', 16, N'Kyle Lim',    N'Paid',   NULL),
+    (N'OR-000475', 14, N'Alyssa Tan',  N'Paid',   NULL),
+    (N'OR-000476', 10, N'Ria Mendoza', N'Paid',   NULL),
     (N'OR-000477',  3, N'Marco Reyes', N'Credit', 30),
-    (N'OR-000478',  2, N'Alyssa Tan',  N'Cash',   NULL),
-    (N'OR-000479',  1, N'Kyle Lim',    N'Cash',   NULL);
+    (N'OR-000478',  2, N'Alyssa Tan',  N'Paid',   NULL),
+    (N'OR-000479',  1, N'Kyle Lim',    N'Paid',   NULL);
 
 -- What was in each sale.
 DECLARE @items TABLE (ReceiptNo NVARCHAR(20), Product NVARCHAR(80), Quantity INT);
@@ -73,7 +74,7 @@ DECLARE @cashier INT = (SELECT UserId FROM Users WHERE Username = @p + N'cashier
 INSERT INTO Sales (ReceiptNo, SaleDate, CustomerId, CashierId, PaymentType, Total, DueDate)
 SELECT s.ReceiptNo, DATEADD(DAY, -s.DaysAgo, @today), c.CustomerId, @cashier, s.PaymentType, 0,
        CASE WHEN s.DueIn IS NULL THEN NULL ELSE DATEADD(DAY, s.DueIn - s.DaysAgo, @today) END
-FROM @sales s JOIN Customers c ON c.FullName = s.Customer;
+FROM @sales s JOIN Customers c ON c.FirstName + N' ' + c.LastName = s.Customer;
 
 INSERT INTO SaleItems (SaleId, ProductId, Quantity, UnitPrice)
 SELECT sa.SaleId, p.ProductId, i.Quantity, p.Price
@@ -86,10 +87,16 @@ UPDATE sa SET Total = t.Total
 FROM Sales sa JOIN (SELECT SaleId, SUM(Quantity * UnitPrice) AS Total FROM SaleItems GROUP BY SaleId) t ON t.SaleId = sa.SaleId;
 
 -- Payments toward the credit sales, leaving balances of 8,500 / 4,000 / 8,500.
-INSERT INTO Payments (CustomerId, Amount, PaidOn, CashierId)
-SELECT c.CustomerId, p.Amount, DATEADD(DAY, -p.DaysAgo, @today), @cashier
+INSERT INTO Payments (CustomerId, Amount, PaidOn, CashierId, Method, AmountReceived)
+SELECT c.CustomerId, p.Amount, DATEADD(DAY, -p.DaysAgo, @today), @cashier, N'Cash', p.Amount
 FROM (VALUES (N'Paolo Diaz', 71425, 30), (N'Jomar Cruz', 7980, 25), (N'Marco Reyes', 30495, 3)) p(Customer, Amount, DaysAgo)
-JOIN Customers c ON c.FullName = p.Customer;
+JOIN Customers c ON c.FirstName + N' ' + c.LastName = p.Customer;
+
+-- Every sale paid at checkout gets its payment (how it was paid). 07-sample-customer-details.sql varies the methods.
+INSERT INTO Payments (CustomerId, SaleId, Amount, PaidOn, CashierId, Method, AmountReceived)
+SELECT sa.CustomerId, sa.SaleId, sa.Total, sa.SaleDate, sa.CashierId, N'Cash', sa.Total
+FROM Sales sa
+WHERE sa.PaymentType = N'Paid' AND NOT EXISTS (SELECT 1 FROM Payments p WHERE p.SaleId = sa.SaleId);
 
 INSERT INTO Inquiries (InquiryDate, CustomerId, Question, ProductId, Status)
 SELECT DATEADD(DAY, -q.DaysAgo, @today), c.CustomerId, q.Question, p.ProductId, q.Status
@@ -100,7 +107,7 @@ FROM (VALUES
         (1, N'Bea Santos',  N'Can I reserve a 27" 165Hz monitor?',   NULL,                N'Open'),
         (3, N'Paolo Diaz',  N'PSU wattage for a full build',         NULL,                N'Resolved')
      ) q(DaysAgo, Customer, Question, Product, Status)
-JOIN Customers c ON c.FullName = q.Customer
+JOIN Customers c ON c.FirstName + N' ' + c.LastName = q.Customer
 LEFT JOIN Products p ON p.Name = q.Product;
 
 INSERT INTO Complaints (ComplaintDate, CustomerId, Details, Type, Status)
@@ -110,7 +117,7 @@ FROM (VALUES
         (1, N'Jomar Cruz', N'Wrong RAM speed was delivered',       N'Complaint',      N'In progress'),
         (4, N'Paolo Diaz', N'Monitor has a dead pixel',            N'Warranty claim', N'Resolved')
      ) k(DaysAgo, Customer, Details, Type, Status)
-JOIN Customers c ON c.FullName = k.Customer;
+JOIN Customers c ON c.FirstName + N' ' + c.LastName = k.Customer;
 
 INSERT INTO Feedback (FeedbackDate, CustomerId, Rating, Comment)
 SELECT DATEADD(DAY, -f.DaysAgo, @today), c.CustomerId, f.Rating, f.Comment
@@ -120,5 +127,5 @@ FROM (VALUES
         (2, N'Bea Santos', 5, N'Best monitor price in the area.'),
         (3, N'Jomar Cruz', 2, N'Received the wrong RAM speed.')
      ) f(DaysAgo, Customer, Rating, Comment)
-JOIN Customers c ON c.FullName = f.Customer;
+JOIN Customers c ON c.FirstName + N' ' + c.LastName = f.Customer;
 GO

@@ -381,11 +381,52 @@ namespace Xpera
             };
         }
 
+        // ---------- soft delete: "Deactivate" instead of delete ----------
+
+        // A small button at the right of a list's toolbar: "Show deactivated" switches the list to the records
+        // that were deactivated (soft deleted), where Restore brings one back. Clicking again goes back.
+        public static RoundButton AddDeactivatedToggle(Control toolbar, Action<bool> changed, string showText = "Show deactivated")
+        {
+            bool on = false;
+            float dpi = toolbar.DeviceDpi / 96f;
+            RoundButton toggle = new RoundButton { Text = showText, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            toggle.Font = UiFont(9.5F, true);
+            toggle.Size = new Size((int)(170 * dpi), Sizes.Px(toolbar, Sizes.Button));
+            toggle.Location = new Point(toolbar.ClientSize.Width - toggle.Width, (toolbar.ClientSize.Height - toggle.Height) / 2);
+            StyleSecondary(toggle);
+            toggle.Click += (sender, e) =>
+            {
+                on = !on;
+                toggle.Text = on ? "← Back to active" : showText;
+                StyleChoice(toggle, on);
+                changed(on);
+            };
+            toolbar.Controls.Add(toggle);
+            return toggle;
+        }
+
+        // "Deactivate X?" The record leaves the lists but nothing is erased; check (from StoreDb) can refuse first.
+        public static void ConfirmDeactivate(Control owner, string what, string name, Func<string> check, Action deactivate, Action refresh)
+        {
+            string problem = check?.Invoke();
+            if (problem != null)
+            {
+                Notice.Show(owner, "Can't deactivate", problem, NoticeKind.Warning);
+                return;
+            }
+            if (!Notice.Confirm(owner, "Deactivate " + what + "?",
+                    name + " will be hidden from the lists. Nothing is erased: its history stays, and you can restore it from \"Show deactivated\".",
+                    "Deactivate")) return;
+            deactivate();
+            refresh();
+        }
+
         // ---------- status tags ----------
         // Brand colors only: done = Carbon tint, needs attention = red outline, problem = red fill.
-        private static readonly string[] Done = { "Active", "Resolved", "Available", "Admin", "Synced to cloud" };
-        private static readonly string[] Waiting = { "In progress", "Waiting for product", "Due soon", "Credit", "Warranty claim" };
-        private static readonly string[] Problem = { "Overdue", "Complaint", "Not available", "Locked", "Cashier", "Not yet synced" };
+        private static readonly string[] Done = { "Active", "Resolved", "Available", "Admin", "Synced to cloud", 
+            "Received", "Cash", "GCash", "Maya", "Bank transfer", "Card", "Running", "Ended", "Will visit", "Interested", "Used reward" };
+        private static readonly string[] Waiting = { "In progress", "Waiting for product", "Due soon", "Credit", "Warranty claim", "Upcoming", "Not told yet", "No answer" };
+        private static readonly string[] Problem = { "Overdue", "Complaint", "Not available", "Locked", "Cashier", "Not yet synced", "Voided", "Deactivated", "Stopped", "Not interested", "Wrong number" };
 
         // Draws the values in these columns as small rounded tags instead of plain text.
         public static void ShowAsTags(DataGridView grid, params string[] columns)

@@ -85,6 +85,7 @@ namespace Xpera.Controls
                 case InputKind.Money: return char.IsDigit(c) || (c == '.' && !Input.Text.Contains('.'));
                 case InputKind.Name: return Rules.IsNameChar(c);
                 case InputKind.Username: return Rules.IsUsernameChar(char.ToLowerInvariant(c));
+                case InputKind.Date: return char.IsDigit(c) || c == '/';
                 default: return true;
             }
         }
@@ -161,5 +162,5 @@ namespace Xpera.Controls
         }
     }
 
-    public enum InputKind { Any, Digits, Money, Name, Username }
+    public enum InputKind { Any, Digits, Money, Name, Username, Date }
 }

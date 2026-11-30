@@ -79,6 +79,8 @@ foreach ($name in $names) {
         Run $name "02-store-tables.sql" $target
         Run $name "03-store-sample-data.sql" $target
         Run $name "04-store-transactions.sql" $target
+        Run $name "07-sample-customer-details.sql" $target
+        Run $name "08-sample-campaigns.sql" $target
     }
 }
 

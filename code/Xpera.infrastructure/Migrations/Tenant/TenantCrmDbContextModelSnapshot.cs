@@ -52,11 +52,166 @@ namespace Xpera.infrastructure.Migrations.Tenant
 
                     b.HasKey("ActivityLogId");
 
+                    b.HasIndex("LoggedAt");
+
                     b.HasIndex("UserId");
 
                     b.HasIndex("TableName", "RecordId");
 
                     b.ToTable("ActivityLogs");
+                });
+
+            modelBuilder.Entity("Xpera.domain.entities.Campaign", b =>
+                {
+                    b.Property<int>("CampaignId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CampaignId"));
+
+                    b.Property<int?>("CreatedById")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasDefaultValueSql("CAST(GETDATE() AS DATE)");
+
+                    b.Property<DateTime>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Goal")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("GoalCount")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsSynced")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("RewardType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal>("RewardValue")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime>("StartsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("TargetRule")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.HasKey("CampaignId");
+
+                    b.HasIndex("CreatedById");
+
+                    b.ToTable("Campaigns", t =>
+                        {
+                            t.HasCheckConstraint("CK_Campaigns_Dates", "EndsOn >= StartsOn");
+
+                            t.HasCheckConstraint("CK_Campaigns_GoalCount", "GoalCount >= 0");
+
+                            t.HasCheckConstraint("CK_Campaigns_Kind", "Kind IN (N'Promo', N'Loyalty reward')");
+
+                            t.HasCheckConstraint("CK_Campaigns_Reward", "RewardValue > 0 AND (RewardType <> N'Percent off' OR RewardValue <= 50)");
+
+                            t.HasCheckConstraint("CK_Campaigns_RewardType", "RewardType IN (N'Percent off', N'Peso off')");
+                        });
+                });
+
+            modelBuilder.Entity("Xpera.domain.entities.CampaignTarget", b =>
+                {
+                    b.Property<int>("CampaignTargetId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CampaignTargetId"));
+
+                    b.Property<DateTime>("AddedOn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasDefaultValueSql("CAST(GETDATE() AS DATE)");
+
+                    b.Property<int>("CampaignId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ContactMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("ContactResult")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int?>("ContactedById")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ContactedOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsSynced")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int?>("RedeemedSaleId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CampaignTargetId");
+
+                    b.HasIndex("ContactedById");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("RedeemedSaleId")
+                        .IsUnique()
+                        .HasFilter("[RedeemedSaleId] IS NOT NULL");
+
+                    b.HasIndex("CampaignId", "CustomerId")
+                        .IsUnique();
+
+                    b.ToTable("CampaignTargets", t =>
+                        {
+                            t.HasCheckConstraint("CK_CampaignTargets_Method", "ContactMethod IS NULL OR ContactMethod IN (N'Call', N'Text', N'In person')");
+
+                            t.HasCheckConstraint("CK_CampaignTargets_Result", "ContactResult IS NULL OR ContactResult IN (N'Will visit', N'Interested', N'Not interested', N'No answer', N'Wrong number')");
+                        });
                 });
 
             modelBuilder.Entity("Xpera.domain.entities.Complaint", b =>
@@ -79,6 +234,11 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("IsSynced")
                         .ValueGeneratedOnAdd()
@@ -117,25 +277,50 @@ namespace Xpera.infrastructure.Migrations.Tenant
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CustomerId"));
 
-                    b.Property<string>("Contact")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
+                    b.Property<string>("Address")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime?>("BirthDate")
+                        .HasColumnType("date");
 
                     b.Property<DateTime>("CreatedOn")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("date")
                         .HasDefaultValueSql("CAST(GETDATE() AS DATE)");
 
-                    b.Property<string>("FullName")
+                    b.Property<string>("Email")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("FirstName")
                         .IsRequired()
-                        .HasMaxLength(80)
-                        .HasColumnType("nvarchar(80)");
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("IsSynced")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("MobileNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Sex")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("UsuallyBuys")
                         .IsRequired()
@@ -146,7 +331,14 @@ namespace Xpera.infrastructure.Migrations.Tenant
 
                     b.HasKey("CustomerId");
 
-                    b.ToTable("Customers");
+                    b.HasIndex("MobileNumber");
+
+                    b.HasIndex("LastName", "FirstName");
+
+                    b.ToTable("Customers", t =>
+                        {
+                            t.HasCheckConstraint("CK_Customers_Sex", "Sex IS NULL OR Sex IN (N'Male', N'Female', N'Prefer not to say')");
+                        });
                 });
 
             modelBuilder.Entity("Xpera.domain.entities.Feedback", b =>
@@ -171,6 +363,11 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .ValueGeneratedOnAdd()
                         .HasColumnType("date")
                         .HasDefaultValueSql("CAST(GETDATE() AS DATE)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("IsSynced")
                         .ValueGeneratedOnAdd()
@@ -205,6 +402,11 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .ValueGeneratedOnAdd()
                         .HasColumnType("date")
                         .HasDefaultValueSql("CAST(GETDATE() AS DATE)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("IsSynced")
                         .ValueGeneratedOnAdd()
@@ -250,6 +452,18 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<decimal?>("AmountReceived")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("CardLast4")
+                        .HasMaxLength(4)
+                        .HasColumnType("nvarchar(4)");
+
                     b.Property<int?>("CashierId")
                         .HasColumnType("int");
 
@@ -261,10 +475,41 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsVoided")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Cash");
+
                     b.Property<DateTime>("PaidOn")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("date")
                         .HasDefaultValueSql("CAST(GETDATE() AS DATE)");
+
+                    b.Property<string>("PayerName")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("ReferenceNo")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int?>("SaleId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("VoidedById")
+                        .HasColumnType("int");
 
                     b.HasKey("PaymentId");
 
@@ -272,9 +517,21 @@ namespace Xpera.infrastructure.Migrations.Tenant
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("PaidOn");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("VoidedById");
+
                     b.ToTable("Payments", t =>
                         {
                             t.HasCheckConstraint("CK_Payments_Amount", "Amount > 0");
+
+                            t.HasCheckConstraint("CK_Payments_Cash", "Method <> N'Cash' OR AmountReceived >= Amount");
+
+                            t.HasCheckConstraint("CK_Payments_Method", "Method IN (N'Cash', N'GCash', N'Maya', N'Bank transfer', N'Card')");
+
+                            t.HasCheckConstraint("CK_Payments_Reference", "Method = N'Cash' OR ReferenceNo IS NOT NULL");
                         });
                 });
 
@@ -290,6 +547,11 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("IsAvailable")
                         .ValueGeneratedOnAdd()
@@ -335,6 +597,12 @@ namespace Xpera.infrastructure.Migrations.Tenant
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("Discount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)")
+                        .HasDefaultValue(0m);
+
                     b.Property<DateTime?>("DueDate")
                         .HasColumnType("date");
 
@@ -342,6 +610,9 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
+
+                    b.Property<bool>("IsVoided")
+                        .HasColumnType("bit");
 
                     b.Property<string>("PaymentType")
                         .IsRequired()
@@ -362,6 +633,16 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("VoidedById")
+                        .HasColumnType("int");
+
                     b.HasKey("SaleId");
 
                     b.HasIndex("CashierId");
@@ -371,9 +652,15 @@ namespace Xpera.infrastructure.Migrations.Tenant
                     b.HasIndex("ReceiptNo")
                         .IsUnique();
 
+                    b.HasIndex("SaleDate");
+
+                    b.HasIndex("VoidedById");
+
                     b.ToTable("Sales", t =>
                         {
-                            t.HasCheckConstraint("CK_Sales_PaymentType", "PaymentType IN (N'Cash', N'Credit')");
+                            t.HasCheckConstraint("CK_Sales_Discount", "Discount >= 0");
+
+                            t.HasCheckConstraint("CK_Sales_PaymentType", "PaymentType IN (N'Paid', N'Credit')");
 
                             t.HasCheckConstraint("CK_Sales_Total", "Total >= 0");
                         });
@@ -425,20 +712,30 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .HasColumnType("int")
                         .HasDefaultValue(0);
 
-                    b.Property<string>("FullName")
+                    b.Property<string>("FirstName")
                         .IsRequired()
-                        .HasMaxLength(80)
-                        .HasColumnType("nvarchar(80)");
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<bool>("IsSynced")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<byte[]>("PasswordHash")
                         .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("varbinary(32)");
+                        .HasMaxLength(64)
+                        .HasColumnType("varbinary(64)");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -475,6 +772,39 @@ namespace Xpera.infrastructure.Migrations.Tenant
                     b.HasOne("Xpera.domain.entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Xpera.domain.entities.Campaign", b =>
+                {
+                    b.HasOne("Xpera.domain.entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Xpera.domain.entities.CampaignTarget", b =>
+                {
+                    b.HasOne("Xpera.domain.entities.Campaign", null)
+                        .WithMany()
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Xpera.domain.entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ContactedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Xpera.domain.entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Xpera.domain.entities.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("RedeemedSaleId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -522,6 +852,16 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Xpera.domain.entities.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Xpera.domain.entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("VoidedById")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Xpera.domain.entities.Sale", b =>
@@ -536,6 +876,11 @@ namespace Xpera.infrastructure.Migrations.Tenant
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Xpera.domain.entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("VoidedById")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Xpera.domain.entities.SaleItem", b =>

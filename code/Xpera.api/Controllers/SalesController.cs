@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Xpera.domain;
 using Xpera.domain.entities;
 using Xpera.infrastructure.data;
 
@@ -11,14 +12,15 @@ namespace Xpera.api.Controllers
         [HttpGet]
         public IActionResult List() => InStore(() => StoreRecords.Sales());
 
-        // Body: { "customerId": 1, "paymentType": "Cash", "items": [ { "productId": 3, "quantity": 1 } ] }
+        // Body: { "customerId": 1, "paymentType": "Paid", "items": [ { "productId": 3, "quantity": 1 } ],
+        //         "payment": { "method": "GCash", "referenceNo": "1234567890123", "payerName": "Juan Dela Cruz" } }
         // Prices always come from the Products table, never from the request.
         [HttpPost]
-        public IActionResult Save(Sale sale) => InStore(() =>
+        public IActionResult Save(NewSale sale) => InStore(() =>
         {
             Require(StoreDb.CustomerChoices().Any(c => c.Id == sale.CustomerId), "No customer has that ID.");
             Require(sale.Items.Count > 0, "Add at least one item.");
-            Require(sale.PaymentType == "Cash" || sale.PaymentType == "Credit", "Payment type must be Cash or Credit.");
+            Require(sale.PaymentType == "Paid" || sale.PaymentType == "Credit", "Payment type must be Paid or Credit.");
             bool credit = sale.PaymentType == "Credit";
             Require(!credit || sale.DueDate >= DateTime.Today, "A credit sale needs a due date from today on.");
 
@@ -31,8 +33,17 @@ namespace Xpera.api.Controllers
                 Require(item.Quantity > 0, "Quantity must be at least 1.");
                 items.Add((item.ProductId, item.Quantity, product.Price));
             }
-            string receipt = StoreDb.SaveSale(sale.CustomerId, items, credit, sale.DueDate);
-            return new { receiptNo = receipt, total = items.Sum(i => i.Quantity * i.Price) };
+            decimal total = items.Sum(i => i.Quantity * i.Price);
+            if (!credit)
+            {
+                Require(sale.Payment != null, "A paid sale needs its payment details.");
+                string? problem = Rules.CheckPayment(sale.Payment!, total);
+                Require(problem == null, problem);
+            }
+            string receipt = StoreDb.SaveSale(sale.CustomerId, items, credit, sale.DueDate, sale.Payment!);
+            return new { receiptNo = receipt, total };
         }, "Admin", "Cashier");
     }
+
+    public record NewSale(int CustomerId, string PaymentType, DateTime? DueDate, List<SaleItem> Items, Payment? Payment);
 }

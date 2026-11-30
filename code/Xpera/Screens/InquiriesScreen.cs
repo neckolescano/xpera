@@ -6,6 +6,7 @@ namespace Xpera.Screens
     public partial class InquiriesScreen : UserControl, IHeaderActions
     {
         private readonly PagedList _list;
+        private bool _deactivated;      // true = the list shows deactivated records (to restore one)
 
         public InquiriesScreen()
         {
@@ -14,7 +15,10 @@ namespace Xpera.Screens
             Ui.StylePrimary(addButton);
             Ui.MakeDropdown(grid, "statusColumn", Choices.InquiryStatus, StoreDb.SetInquiryStatus);
             _list = new PagedList(grid, pager, countLabel, "inquiries", RowsWithStats);
-            Ui.AddRowActions(grid, id => new (string, Action)[] { ("Edit inquiry", () => EditInquiry(id)), ("Delete", () => DeleteInquiry(id)) });
+            Ui.AddRowActions(grid, id => _deactivated
+                ? new (string, Action)[] { ("Restore inquiry", () => { StoreDb.SetInquiryActive(id, true); _list.Refresh(); }) }
+                : new (string, Action)[] { ("Edit inquiry", () => EditInquiry(id)), ("Deactivate", () => DeactivateInquiry(id)) });
+            Ui.AddDeactivatedToggle(toolbarPanel, on => { _deactivated = on; _list.Refresh(); });
             Load += (sender, e) => _list.Refresh();
             VisibleChanged += (sender, e) => { if (Visible) _list.Refresh(); };
         }
@@ -47,7 +51,7 @@ namespace Xpera.Screens
         // Every record, in order. The list shows one page of these at a time.
         private List<(int Index, object[] Cells)> Rows()
         {
-            return StoreDb.Inquiries();
+            return StoreDb.Inquiries(_deactivated);
         }
 
         private void searchBox_TextChanged(object sender, EventArgs e)
@@ -100,26 +104,12 @@ namespace Xpera.Screens
             _list.Refresh();
         }
 
-        private void DeleteInquiry(int id)
+        // Not erased: hidden from the list (and the dashboard), kept in the database for the record.
+        private void DeactivateInquiry(int id)
         {
             Inquiry inquiry = StoreDb.GetInquiry(id);
             if (inquiry == null) return;
-            ConfirmDelete("inquiry", "\"" + inquiry.Question + "\"", () => null, () => StoreDb.DeleteInquiry(id));
-        }
-
-        // Asks "are you sure?" unless the record can't be deleted at all, then deletes it.
-        // check / delete come from StoreDb: they return the reason it can't be deleted, or null.
-        private void ConfirmDelete(string what, string name, Func<string> check, Action delete)
-        {
-            string problem = check();
-            if (problem != null)
-            {
-                Notice.Show(this, "Can't delete", problem, NoticeKind.Warning);
-                return;
-            }
-            if (!Notice.Confirm(this, "Delete " + what + "?", name + " will be removed. This can't be undone.", "Delete")) return;
-            delete();
-            _list.Refresh();
+            Ui.ConfirmDeactivate(this, "inquiry", "\"" + inquiry.Question + "\"", null, () => StoreDb.SetInquiryActive(id, false), _list.Refresh);
         }
     }
 }

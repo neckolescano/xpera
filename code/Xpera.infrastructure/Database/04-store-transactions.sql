@@ -9,23 +9,23 @@ DECLARE @cashier INT = (SELECT TOP 1 UserId FROM Users WHERE Role = N'Cashier' O
 DECLARE @seed INT = ABS(CHECKSUM(DB_NAME())) % 50;     -- each store gets slightly different sales
 
 -- 32 more customers. Their first sale sets their "customer since" date further down.
-INSERT INTO Customers (FullName, Contact, UsuallyBuys, CreatedOn) VALUES
-    (N'Carlo Bautista',   N'0917 555 0201', N'GPUs',          @today), (N'Mika Flores',     N'0918 555 0202', N'Headsets',      @today),
-    (N'Jerome Aquino',    N'0919 555 0203', N'Full builds',   @today), (N'Trish Navarro',   N'0927 555 0204', N'Mice, pads',    @today),
-    (N'Enzo Castillo',    N'0995 555 0205', N'Keyboards',     @today), (N'Lara Villareal',  N'0915 555 0206', N'Monitors',      @today),
-    (N'Kevin Ocampo',     N'0917 555 0207', N'RAM, storage',  @today), (N'Janine Robles',   N'0918 555 0208', N'Peripherals',   @today),
-    (N'Migs Dela Cruz',   N'0919 555 0209', N'Processors',    @today), (N'Andrea Pascual',  N'0927 555 0210', N'Headsets',      @today),
-    (N'Rafael Gomez',     N'0995 555 0211', N'GPUs, cooling', @today), (N'Sofia Lim',       N'0915 555 0212', N'Keyboards',     @today),
-    (N'Gab Mercado',      N'0917 555 0213', N'Mice, pads',    @today), (N'Hannah Uy',       N'0918 555 0214', N'Monitors',      @today),
-    (N'Ivan Salazar',     N'0919 555 0215', N'Full builds',   @today), (N'Patrice Yu',      N'0927 555 0216', N'Peripherals',   @today),
-    (N'Dominic Rivera',   N'0995 555 0217', N'RAM, storage',  @today), (N'Camille Reyes',   N'0915 555 0218', N'Headsets',      @today),
-    (N'Luis Fernandez',   N'0917 555 0219', N'Processors',    @today), (N'Bianca Soriano',  N'0918 555 0220', N'Mice, pads',    @today),
-    (N'Nathan Co',        N'0919 555 0221', N'GPUs',          @today), (N'Erika Javier',    N'0927 555 0222', N'Keyboards',     @today),
-    (N'Joshua Manalo',    N'0995 555 0223', N'Monitors',      @today), (N'Kristine Ong',    N'0915 555 0224', N'Peripherals',   @today),
-    (N'Arvin Padilla',    N'0917 555 0225', N'Full builds',   @today), (N'Denise Chua',     N'0918 555 0226', N'Headsets',      @today),
-    (N'Renz Morales',     N'0919 555 0227', N'RAM, storage',  @today), (N'Faith Tolentino', N'0927 555 0228', N'Mice, pads',    @today),
-    (N'Bryan Sy',         N'0995 555 0229', N'GPUs, cooling', @today), (N'Ella Marquez',    N'0915 555 0230', N'Keyboards',     @today),
-    (N'Vince Galang',     N'0917 555 0231', N'Processors',    @today), (N'Jessa Lopez',     N'0918 555 0232', N'Monitors',      @today);
+INSERT INTO Customers (FirstName, LastName, MobileNumber, UsuallyBuys, CreatedOn) VALUES
+    (N'Carlo', N'Bautista', N'0917 555 0201', N'GPUs',          @today), (N'Mika', N'Flores', N'0918 555 0202', N'Headsets',      @today),
+    (N'Jerome', N'Aquino', N'0919 555 0203', N'Full builds',   @today), (N'Trish', N'Navarro', N'0927 555 0204', N'Mice, pads',    @today),
+    (N'Enzo', N'Castillo', N'0995 555 0205', N'Keyboards',     @today), (N'Lara', N'Villareal', N'0915 555 0206', N'Monitors',      @today),
+    (N'Kevin', N'Ocampo', N'0917 555 0207', N'RAM, storage',  @today), (N'Janine', N'Robles', N'0918 555 0208', N'Peripherals',   @today),
+    (N'Migs Dela', N'Cruz', N'0919 555 0209', N'Processors',    @today), (N'Andrea', N'Pascual', N'0927 555 0210', N'Headsets',      @today),
+    (N'Rafael', N'Gomez', N'0995 555 0211', N'GPUs, cooling', @today), (N'Sofia', N'Lim', N'0915 555 0212', N'Keyboards',     @today),
+    (N'Gab', N'Mercado', N'0917 555 0213', N'Mice, pads',    @today), (N'Hannah', N'Uy', N'0918 555 0214', N'Monitors',      @today),
+    (N'Ivan', N'Salazar', N'0919 555 0215', N'Full builds',   @today), (N'Patrice', N'Yu', N'0927 555 0216', N'Peripherals',   @today),
+    (N'Dominic', N'Rivera', N'0995 555 0217', N'RAM, storage',  @today), (N'Camille', N'Reyes', N'0915 555 0218', N'Headsets',      @today),
+    (N'Luis', N'Fernandez', N'0917 555 0219', N'Processors',    @today), (N'Bianca', N'Soriano', N'0918 555 0220', N'Mice, pads',    @today),
+    (N'Nathan', N'Co', N'0919 555 0221', N'GPUs',          @today), (N'Erika', N'Javier', N'0927 555 0222', N'Keyboards',     @today),
+    (N'Joshua', N'Manalo', N'0995 555 0223', N'Monitors',      @today), (N'Kristine', N'Ong', N'0915 555 0224', N'Peripherals',   @today),
+    (N'Arvin', N'Padilla', N'0917 555 0225', N'Full builds',   @today), (N'Denise', N'Chua', N'0918 555 0226', N'Headsets',      @today),
+    (N'Renz', N'Morales', N'0919 555 0227', N'RAM, storage',  @today), (N'Faith', N'Tolentino', N'0927 555 0228', N'Mice, pads',    @today),
+    (N'Bryan', N'Sy', N'0995 555 0229', N'GPUs, cooling', @today), (N'Ella', N'Marquez', N'0915 555 0230', N'Keyboards',     @today),
+    (N'Vince', N'Galang', N'0917 555 0231', N'Processors',    @today), (N'Jessa', N'Lopez', N'0918 555 0232', N'Monitors',      @today);
 
 -- Every customer gets a number k: 1 to 8 are the regulars from the sample data, 9 to 40 are the new ones.
 DECLARE @customers TABLE (k INT PRIMARY KEY, CustomerId INT);
@@ -46,7 +46,7 @@ SELECT n,
        4 + CAST(326 * (1 - SQRT((n - 1) / 200.0)) AS INT),
        -- almost half of the sales go to the 8 regulars, the rest to the newer customers
        CASE WHEN (n * 37 + @seed) % 100 < 45 THEN (n * 5 + @seed) % 8 + 1 ELSE (n * 13 + @seed) % @newCount + 9 END,
-       CASE WHEN (n + @seed) % 6 = 0 THEN N'Credit' ELSE N'Cash' END
+       CASE WHEN (n + @seed) % 6 = 0 THEN N'Credit' ELSE N'Paid' END
 FROM (SELECT TOP 200 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects) numbers;
 
 -- A temporary receipt number; the real ones are given out in date order at the end.
@@ -72,11 +72,17 @@ WHERE sa.ReceiptNo LIKE N'TMP-%';
 
 -- Credit sales older than 45 days were paid off in two payments: half after 10 days, the rest after 25.
 -- Newer credit sales are still open, so they show up on the Payments screen.
-INSERT INTO Payments (CustomerId, Amount, PaidOn, CashierId)
-SELECT sa.CustomerId, part.Amount, DATEADD(DAY, part.After, sa.SaleDate), @cashier
+INSERT INTO Payments (CustomerId, Amount, PaidOn, CashierId, Method, AmountReceived)
+SELECT sa.CustomerId, part.Amount, DATEADD(DAY, part.After, sa.SaleDate), @cashier, N'Cash', part.Amount
 FROM Sales sa
 CROSS APPLY (VALUES (FLOOR(sa.Total / 2), 10), (sa.Total - FLOOR(sa.Total / 2), 25)) part(Amount, After)
 WHERE sa.ReceiptNo LIKE N'TMP-%' AND sa.PaymentType = N'Credit' AND sa.SaleDate <= DATEADD(DAY, -45, @today);
+
+-- Every sale paid at checkout gets its payment (how it was paid). 07-sample-customer-details.sql varies the methods.
+INSERT INTO Payments (CustomerId, SaleId, Amount, PaidOn, CashierId, Method, AmountReceived)
+SELECT sa.CustomerId, sa.SaleId, sa.Total, sa.SaleDate, sa.CashierId, N'Cash', sa.Total
+FROM Sales sa
+WHERE sa.PaymentType = N'Paid' AND NOT EXISTS (SELECT 1 FROM Payments p WHERE p.SaleId = sa.SaleId);
 
 -- A customer's "customer since" date is their first sale.
 UPDATE c SET CreatedOn = f.FirstSale

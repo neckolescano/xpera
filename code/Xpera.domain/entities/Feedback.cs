@@ -8,6 +8,7 @@ namespace Xpera.domain.entities
         public int CustomerId { get; set; }
         public int Rating { get; set; } = 5;
         public string Comment { get; set; } = string.Empty;
+        public bool IsActive { get; set; } = true;             // false = deactivated (soft delete), kept for history
         public bool IsSynced { get; set; }                     // false = changed since the last cloud backup
     }
 }

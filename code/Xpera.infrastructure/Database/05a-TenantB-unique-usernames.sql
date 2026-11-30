@@ -23,4 +23,4 @@ IF COL_LENGTH('Users', 'IsSynced') IS NOT NULL
 
 -- Every account in this store now. Any name WITHOUT "arcade." in front is one you added yourself:
 -- write it down, it goes into part 3 (05c, on the Master).
-SELECT Username, FullName, Role FROM Users ORDER BY Username;
+SELECT Username, FirstName, LastName, Role FROM Users ORDER BY Username;

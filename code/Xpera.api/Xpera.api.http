@@ -101,8 +101,12 @@ POST {{host}}/tenant/1/customers
 Content-Type: application/json
 
 {
-  "fullName": "Juan Dela Cruz",
-  "contact": "09171234567",
+  "firstName": "Juan",
+  "lastName": "Dela Cruz",
+  "mobileNumber": "0917 123 4567",
+  "sex": "Male",
+  "birthDate": "1998-05-14",
+  "address": "45 Purok 3, Matina, Davao City",
   "usuallyBuys": "Graphics cards"
 }
 
@@ -117,8 +121,12 @@ POST {{host}}/tenant/3/customers
 Content-Type: application/json
 
 {
-  "fullName": "Maria Santos",
-  "contact": "09181234567",
+  "firstName": "Maria",
+  "lastName": "Santos",
+  "mobileNumber": "0918 123 4567",
+  "sex": "Female",
+  "birthDate": "1998-05-14",
+  "address": "12 Purok 1, Lahug, Cebu City",
   "usuallyBuys": "Keyboards"
 }
 
@@ -126,3 +134,59 @@ Content-Type: application/json
 
 GET {{host}}/tenant/3/customers
 Accept: application/json
+### ---------- Lab 2 (Plan B and C): sign in as an Arcade Supply or Gaming Hub user ----------
+
+GET {{host}}/api/dashboard
+X-Username: arcade.owner
+X-Password: xpera123
+
+###
+
+GET {{host}}/api/reports/Sales report?from=2026-11-01&to=2026-11-30
+X-Username: arcade.owner
+X-Password: xpera123
+
+###
+
+GET {{host}}/api/campaigns
+X-Username: arcade.staff01
+X-Password: xpera123
+
+###
+
+POST {{host}}/api/campaigns
+X-Username: arcade.owner
+X-Password: xpera123
+Content-Type: application/json
+
+{
+  "name": "Birthday treat",
+  "kind": "Promo",
+  "reason": "Retention status",
+  "goal": "Bring birthday customers in this month",
+  "goalCount": 3,
+  "targetRule": "Birthday this month",
+  "rewardType": "Peso off",
+  "rewardValue": 200,
+  "startsOn": "2026-12-01",
+  "endsOn": "2026-12-31"
+}
+
+###
+
+GET {{host}}/api/follow-ups
+X-Username: arcade.staff01
+X-Password: xpera123
+
+###
+
+POST {{host}}/api/follow-ups/1/contact
+X-Username: arcade.staff01
+X-Password: xpera123
+Content-Type: application/json
+
+{
+  "method": "Call",
+  "result": "Will visit",
+  "note": "Saturday afternoon"
+}
