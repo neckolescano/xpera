@@ -46,7 +46,13 @@ namespace Xpera
             // A dashboard graph's link opens Campaigns with a new campaign about it; "See its customers" opens Follow-ups.
             DashboardScreen.StartCampaign += OpenNewCampaign;
             CampaignsScreen.ShowCustomers += OpenFollowUps;
-            FormClosed += (sender, e) => { DashboardScreen.StartCampaign -= OpenNewCampaign; CampaignsScreen.ShowCustomers -= OpenFollowUps; };
+            DashboardScreen.OpenReport += OpenReport;
+            FormClosed += (sender, e) =>
+            {
+                DashboardScreen.StartCampaign -= OpenNewCampaign;
+                CampaignsScreen.ShowCustomers -= OpenFollowUps;
+                DashboardScreen.OpenReport -= OpenReport;
+            };
 
             // The screen area scrolls up and down when a screen is taller than the window; the sidebar never moves.
             screenPanel.AutoScroll = true;
@@ -393,6 +399,13 @@ namespace Xpera
             campaigns.Button.PerformClick();
             tabs.Show("Campaigns");
             BeginInvoke(new Action(() => tabs.Screen<CampaignsScreen>().NewCampaign(reason, rule, kind)));
+        }
+
+        private void OpenReport(string kind, DateTime start, DateTime end)
+        {
+            if (!_screens.TryGetValue("Reports", out var reports)) return;
+            reports.Button.PerformClick();
+            ((ReportsScreen)reports.Screen).ShowReport(kind, start, end);
         }
 
         private void OpenFollowUps(string campaign)

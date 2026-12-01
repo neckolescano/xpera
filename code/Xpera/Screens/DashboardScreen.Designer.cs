@@ -66,7 +66,7 @@ namespace Xpera.Screens
             graphsLabel.Padding = new Padding(2, 0, 0, 6);
             graphsLabel.Size = new Size(984, 32);
             graphsLabel.TabIndex = 3;
-            graphsLabel.Text = "The last 12 months";
+            graphsLabel.Text = "The last 12 months  ·  click a bar, point, or slice for details";
             graphsLabel.TextAlign = ContentAlignment.BottomLeft;
             //
             // graphsPanel: the six graphs, two per row

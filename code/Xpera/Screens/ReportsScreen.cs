@@ -110,6 +110,20 @@ namespace Xpera.Screens
             _list.Search(searchBox.Text);
         }
 
+        // From the dashboard (a click on a month): open this report for these dates.
+        public void ShowReport(string kind, DateTime start, DateTime end)
+        {
+            _loading = true;
+            reportBox.SelectedIndex = Math.Max(0, Array.IndexOf(Choices.Reports, kind));
+            fromDate.Value = start;
+            toDate.Value = end;
+            _range = -1;
+            _loading = false;
+            searchBox.Text = "";
+            ThemeChanged();
+            Reload();
+        }
+
         public void Reload()
         {
             if (Session.Store == null) return;

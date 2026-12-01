@@ -33,24 +33,39 @@ That is the subscription idea in action: same app, more features on a bigger pla
 
 ## UC-09 Dashboard (sidebar › Grow › Dashboard, Admin)
 
-**What you see**
-- **Top row, strategic KPIs** (is the store keeping customers?): Sales this month (vs last month), Returning buyers %,
-  Customers kept % (bought in the last 60 days), Satisfaction (average stars).
-- **Today at the counter** (operational): sales today, money in today, overdue balances, campaigns running.
-- **6 graphs** (last 12 months), each with a one-line reading under its title:
+**What you see: 8 KPIs and 6 graphs**
 
-| Graph | Type | Answers |
+**8 KPI tiles** in two rows of 4:
+
+| Row | KPI | What it tells the owner |
 |---|---|---|
-| Monthly sales | columns | Are sales growing? Best month? |
-| New vs returning customers | stacked columns + legend | Do buyers come back, or only new ones buy? |
-| Retention status | sideways bars | How many are Active / Cooling / At risk / Lost? |
-| Top customers | sideways bars | Who are our best 8 customers? |
-| Satisfaction | columns (1–5 ★) | How happy are they? |
-| Concerns by type | sideways bars | Inquiries, waiting for product, complaints, warranty claims |
+| Strategic | Sales this month | money so far this month, compared with the **same days** last month (Dec 1–2 vs Nov 1–2, so the 2nd of the month is never "down 100%") |
+| Strategic | Returning buyers | % of the last 30 days' buyers who had bought before (are customers coming back?) |
+| Strategic | Customers kept | % of customers who bought in the last 60 days, with how many are At risk / Lost |
+| Strategic | Satisfaction | average stars from the last 12 months |
+| Today | Sales today | money from today's receipts |
+| Today | Money in today | every payment received today, any method |
+| Today | Overdue | unpaid credit past its due date, and how many customers to call (red when there is any) |
+| Today | Campaigns running | running campaigns and how many targeted customers came back |
 
-- **Hover any bar** to see its exact numbers.
-- Each graph has a red link on the right, like **"Win them back →"**: it opens a new campaign with that graph as the
-  **reason** and a matching target rule already chosen. That's how the dashboard leads to an action (UC-11).
+**6 graphs** (last 12 months), **each a different kind of chart**, picked for the question it answers:
+
+| Graph | Chart type | Why this type | Click a mark to see | Next step it offers |
+|---|---|---|---|---|
+| Monthly sales | **Line** (dashed into this month, which is not over yet) | a trend over time reads best as a line | that month's receipts | Open the Sales report for that month |
+| New vs returning customers | **Stacked columns** + legend | shows the mix inside each month | that month's buyers, each marked New or Returning | Open the Sales report |
+| Retention status | **Donut** with the total in the middle + legend | parts of one whole (all customers) | the customers in that status, with mobile and last visit | At risk / Lost / Cooling: Start a campaign for them |
+| Top customers | **Sideways bars**, longest first | a ranking | that customer's every purchase, what they owe and spent | Thank top customers with a reward |
+| Satisfaction | **Columns** (1★ to 5★) | how often each score happens | the ratings and comments with that score | 1–2 ★: Start a make-it-right campaign |
+| Concerns by type | **Lollipop** (a dot on a thin line) | a few categories compared, light on ink | each inquiry, complaint, or warranty claim | Complaints / Warranty: Start a sorry-for-the-trouble campaign |
+
+- **Hover** any bar, point, or slice: a small tip shows its exact numbers and says "click for details". The pointer turns into a hand.
+- **Click** it: a pop-up lists the records behind that number (`DrillDownForm`), with its totals and, when it makes sense,
+  a red button for the next step. "Start a campaign for them" opens the New campaign form with the reason and the matching
+  target rule already picked. "Open the Sales report" jumps to Reports with that month's dates.
+- Retention colors say how worried to be: Active and Cooling in calm grays, At risk light red, Lost full red. The legend lists
+  every slice with its count and %, so color is never the only clue.
+- Each graph still has its red link on the right, like **"Win them back →"**, to start a campaign about the whole graph.
 
 **How it works**
 - `StoreDb.Dashboard()` (`Xpera.infrastructure/data/StoreDb.Insights.cs`) reads everything in one trip and adds it up in C#.
@@ -59,11 +74,14 @@ That is the subscription idea in action: same app, more features on a bigger pla
   Active ≤ 30 days since the last visit · Cooling 31–59 · At risk 60–119 · Lost 120+ · No visit = never bought.
   The graph, the campaign rules, and the Retention report all use it, so they always agree.
 - **New vs returning**: a buyer is "new" in the month of their very first purchase, "returning" after that.
-- The graphs are drawn by hand in code (`Controls/Chart.cs`), with no chart package, so they use the brand reds and follow dark mode.
+- The graphs are drawn by hand in code (`Controls/Chart.cs`, kinds Line, StackedColumns, Donut, Bars, Columns, Lollipop), with no chart package,
+  so they use the brand reds and follow dark mode. Each mark remembers its area on screen; a click on it raises `PointClicked`,
+  and `StoreDb.DashboardDetail(graph, key)` reads the records behind it (a month like 2026-11, a status, a customer ID, the stars, or a type).
   The second series in "New vs returning" is a lighter red, so the two differ by lightness too (readable for color-blind people), and the legend names them.
 
-**Say:** "The top row tells the owner if the store is healthy. The graphs show why, and every graph has a button
-that turns what it shows into a campaign."
+**Say:** "Eight KPIs tell the owner if the store is healthy today and this month. Six graphs show why, each with the chart
+that fits its question. Click any part of a graph and you see the actual customers or sales behind it, and you can act on them
+right there, like starting a win-back campaign for exactly those at-risk customers."
 
 ---
 
@@ -166,7 +184,8 @@ with the store and the period on every page."
 - UI: `Controls/Chart.cs`, `Controls/ChartCard.cs`, `Screens/DashboardScreen`, `CampaignsScreen`, `FollowUpsScreen`, `ReportsScreen`, `TabbedScreen.cs`, `ReportPrinter.cs`, Sales (reward button), `MainForm` (Grow menu, tabs)
 
 ## Quick check (5 minutes, signed in as `arcade.owner`)
-1. You land on the **Dashboard**: 8 tiles and 6 graphs. Hover a bar to see its numbers. Switch dark mode.
+1. You land on the **Dashboard**: 8 tiles and 6 graphs (line, stacked columns, donut, bars, columns, lollipop). Hover a mark to see its numbers. Switch dark mode.
+1b. **Click** the "At risk" slice of the donut: the at-risk customers open in a pop-up. Click a month on the line: that month's receipts, with "Open the Sales report".
 2. Retention status → **Win them back →** → the form opens with Reason = Retention status and "At risk" picked (note: "Picks 8 customers today") → Start campaign.
 3. Campaigns › **Follow-ups** tab → ••• on a "Not told yet" row → Call · Will visit → the red dot goes down.
 4. **Sales** → pick that customer → add an item → **Use reward** → total goes down → Save sale (Cash).
@@ -176,6 +195,9 @@ with the store and the period on every page."
 8. Sign in as `owner` (PixelZone, Plan A): no Grow group at all.
 
 ## Likely questions
+- **How many KPIs and graphs?** 8 KPIs (4 strategic + 4 for today) and 6 graphs, each a different chart type.
+- **Why different chart types?** Each one fits its question: line for a trend, stacked columns for a mix over time, donut for shares of all customers, bars for a ranking, columns for how often each score happens, lollipop for comparing a few categories.
+- **What happens when I click a graph?** It opens the records behind that number (drill-down), so the owner can see who and act on them.
 - **Why are status and results not saved in the table?** They come from dates and sales. Storing them would mean two places saying the same thing, and they could disagree (not normalized).
 - **Why does the reward work only once?** A coupon you can use forever is a discount, not a campaign. `RedeemedSaleId` is unique, so the database itself refuses a second use.
 - **What if the customer is in two campaigns?** The checkout offers the one that saves them the most on that cart.
