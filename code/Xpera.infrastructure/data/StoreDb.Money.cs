@@ -215,8 +215,17 @@ namespace Xpera.infrastructure.data
 
         // Checks the manager's sign-in: an active Staff or Admin of THIS store, not locked, right password.
         // A wrong password counts toward the 3-try lock, like signing in. Returns the manager, or the problem.
+        // No username given = the signed-in user approves it themselves, which only an Admin or Staff may do
+        // (the role comes from the session, never from the screen).
         private static (User Manager, string Problem) CheckManager(TenantCrmDbContext db, string username, string password)
         {
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                if (Session.Role != "Admin" && Session.Role != "Staff") return (null, "A Staff (manager) or the Admin has to approve a void.");
+                User self = db.Users.Find(Session.UserId);
+                if (self == null || !self.IsActive || self.Status == "Locked") return (null, "Your account can't approve voids right now.");
+                return (self, null);
+            }
             username = (username ?? "").Trim().ToLower();
             User manager = db.Users.SingleOrDefault(u => u.Username == username);
             if (manager == null || !manager.IsActive) return (null, "Wrong manager username or password.");
